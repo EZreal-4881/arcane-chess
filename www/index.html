@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0c0a14" />
+  <title>Arcane Chess</title>
+  <link rel="stylesheet" href="./css/01-base.css" />
+  <link rel="stylesheet" href="./css/02-hud.css" />
+</head>
+<body>
+  <main id="app">
+    <header id="top-bar">
+      <span class="title">ARCANE CHESS</span>
+      <span id="phase-badge">PASS &amp; PLAY</span>
+    </header>
+
+    <section id="stage-wrap">
+      <canvas id="game-canvas" width="240" height="288"></canvas>
+    </section>
+
+    <footer id="bottom-bar">
+      <span id="status-text">PIXEL STAGE READY • 240×288</span>
+    </footer>
+  </main>
+
+  <script type="module" src="./js/ui/99-main.js"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "appId": "com.arcanechess.pixel",
+  "appName": "Arcane Chess",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#0c0a14",
+    "allowMixedContent": false
+  }
+}
