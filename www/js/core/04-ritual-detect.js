@@ -6,6 +6,12 @@ import {
   isTileBlocked,
   oppositeColor
 } from './03-chess-rules.js';
+import {
+  detectBastionLinks,
+  detectEclipseCross,
+  detectMajorsV2,
+  detectSurgesV2
+} from './07-spells-v2.js';
 
 const ORTHO_DIRS = [
   [-1, 0], [1, 0],
@@ -655,7 +661,7 @@ export function scanBoardRituals(state, options = null) {
     }
   }
 
-  // 2. Detect AEGIS_WALL for both colors
+  // 2. Detect AEGIS_WALL, BASTION_LINK & ECLIPSE_CROSS for both colors
   for (const color of ['w', 'b']) {
     const walls = detectAegisWalls(state, color, tetheredByColor[color]);
     for (let i = 0; i < walls.length; i++) {
@@ -665,18 +671,25 @@ export function scanBoardRituals(state, options = null) {
         allAegisSqs.add(sqs[j]);
       }
     }
+    const bastions = detectBastionLinks(state, color, tetheredByColor[color]);
+    for (let i = 0; i < bastions.length; i++) auras.push(bastions[i]);
+
+    const eclipses = detectEclipseCross(state, color, tetheredByColor[color]);
+    for (let i = 0; i < eclipses.length; i++) auras.push(eclipses[i]);
   }
 
-  // 3. Detect Major Ritual candidates (RAILGUN & VOID_COLLAPSE) for both colors
+  // 3. Detect Major Ritual candidates (v1 + v2) for both colors
   const armedCandidates = [];
   for (const color of ['w', 'b']) {
     const rails = detectRailgunBatteries(state, color, tetheredByColor[color], allAegisSqs);
     const voids = detectVoidCollapseTriangles(state, color, tetheredByColor[color], allAegisSqs);
+    const majorsV2 = detectMajorsV2(state, color, tetheredByColor[color], allAegisSqs);
     for (let i = 0; i < rails.length; i++) armedCandidates.push(rails[i]);
     for (let i = 0; i < voids.length; i++) armedCandidates.push(voids[i]);
+    for (let i = 0; i < majorsV2.length; i++) armedCandidates.push(majorsV2[i]);
   }
 
-  // 4. Detect Tactical Surges if a chess move just occurred
+  // 4. Detect Tactical Surges (v1 + v2) if a chess move just occurred
   let surges = [];
   if (options && options.prevState && options.lastMove) {
     const moverColor = options.lastMove.piece?.color || oppositeColor(state.turn);
@@ -686,6 +699,13 @@ export function scanBoardRituals(state, options = null) {
       options.lastMove,
       tetheredByColor[moverColor]
     );
+    const extraSurges = detectSurgesV2(
+      options.prevState,
+      state,
+      options.lastMove,
+      tetheredByColor[moverColor]
+    );
+    for (let i = 0; i < extraSurges.length; i++) surges.push(extraSurges[i]);
   }
 
   return { auras, armedCandidates, surges };

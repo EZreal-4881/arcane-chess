@@ -1,12 +1,15 @@
 import { GRID } from '../core/01-config.js';
 import { cloneState, createInitialState, getState, setState } from '../core/02-state.js';
 import {
+  applyMove,
   findKingSq,
   getLegalMoves,
   isPieceFrozen,
   isPiecePhased,
+  oppositeColor,
   sqToAlgebraic
 } from '../core/03-chess-rules.js';
+import { scanBoardRituals } from '../core/04-ritual-detect.js';
 import {
   executeMajorRitual,
   executeSoulBurn,
@@ -38,6 +41,7 @@ import {
   clearParticles,
   initParticlePool,
   renderParticles,
+  spawnBurst,
   updateParticles
 } from '../vfx/21-particle-pool.js';
 import { renderAuras, renderForegroundAuras } from '../vfx/22-aura-layer.js';
@@ -47,7 +51,23 @@ import {
   renderSpellFx,
   updateSpellFx
 } from '../vfx/23-spell-fx.js';
-import { initHud, renderHud, showBanner } from './50-hud.js';
+import {
+  clearBoardJuice,
+  getPieceJuiceProps,
+  getTurnSweepState,
+  initBoardJuice,
+  renderBoardJuiceOver,
+  renderBoardJuiceUnder,
+  spawnAfterimage,
+  syncBoardJuiceState,
+  triggerSummonCascade,
+  updateBoardJuice
+} from '../vfx/24-board-juice.js';
+import {
+  initAmbientSanctuary,
+  updateAndRenderAmbientSanctuary
+} from '../vfx/25-ambient-sanctuary.js';
+import { initHud, renderHud, showBanner, tickHudPortraits } from './50-hud.js';
 import {
   buildPuzzleState,
   initTitleAndCodex,
@@ -65,9 +85,18 @@ const overlay = {
   legalCount: 0,
   legalTargets: new Int8Array(64),
   legalKinds: new Uint8Array(64),
+  legalFlags: new Uint8Array(64),
   previewCount: 0,
   previewSquares: new Int8Array(64),
-  previewKinds: new Uint8Array(64)
+  previewKinds: new Uint8Array(64),
+  previewManaCost: 0,
+  previewManaColor: '',
+  holoFormCount: 0,
+  holoFormPairs: new Int8Array(16),
+  holoBreakCount: 0,
+  holoBreakSquares: new Int8Array(8),
+  turnSweepProgress: -1,
+  turnSweepDir: 1
 };
 
 const moveAnim = {
@@ -81,6 +110,7 @@ const moveAnim = {
   toY: 0,
   toSq: -1,
   hopHeight: 3,
+  trailStep: 0,
   rookActive: false,
   rookPiece: null,
   rookFromX: 0,
@@ -96,8 +126,15 @@ const landingFx = {
   duration: 0.18,
   cx: 0,
   cy: 0,
-  color: '#f7c948'
+  color: '#f7c948',
+  sq: -1,
+  pieceType: 'p'
 };
+
+// Cached Tactical Hologram details per target square (computed once on piece tap!)
+const tacticalHintCache = new Map();
+let deferGameOverModal = false;
+let gameOverModalTimer = null;
 
 let selectedLegalMoves = [];
 let pendingPromotion = null;
@@ -124,7 +161,8 @@ const matchConfig = {
   gameMode: '2p',         // '2p' | 'ai' | 'puzzle'
   difficulty: 'arcanist', // 'novice' | 'arcanist' | 'archmage'
   humanColor: 'w',        // 'w' | 'b'
-  flipped: false
+  flipped: false,
+  tabletop2p: true        // 180° face-to-face Player 2 dock rotation in 2P mode
 };
 
 const statsStore = {
@@ -179,6 +217,9 @@ function loadPrefsAndStats() {
     if (typeof savedPrefs.flipped === 'boolean') {
       matchConfig.flipped = savedPrefs.flipped;
     }
+    if (typeof savedPrefs.tabletop2p === 'boolean') {
+      matchConfig.tabletop2p = savedPrefs.tabletop2p;
+    }
   }
 
   const savedStats = loadStorageJson(STATS_STORAGE_KEY);
@@ -199,7 +240,8 @@ function savePrefs() {
     gameMode: matchConfig.gameMode === 'puzzle' ? '2p' : matchConfig.gameMode,
     difficulty: matchConfig.difficulty,
     humanColor: matchConfig.humanColor,
-    flipped: matchConfig.flipped
+    flipped: matchConfig.flipped,
+    tabletop2p: matchConfig.tabletop2p
   });
 }
 
@@ -252,15 +294,17 @@ function performUndo() {
   selectedRayIndex = 0;
   selectedVoidTargetSq = -1;
   selectedBurnSq = -1;
-  inspectorText = activePuzzle ? `PUZZLE: ${activePuzzle.goal}` : '';
+  inspectorText = activePuzzle ? `TEKA-TEKI: ${activePuzzle.goal}` : '';
 
   clearSelection();
   clearPreview();
+  clearGameOverDelay();
   moveAnim.active = false;
   moveAnim.rookActive = false;
   landingFx.active = false;
   clearParticles();
   clearSpellFx();
+  clearBoardJuice();
 
   const lastHist = restored.history.length > 0 ? restored.history[restored.history.length - 1] : null;
   overlay.lastFrom = lastHist ? lastHist.from : -1;
@@ -269,18 +313,126 @@ function performUndo() {
 
   emitRitualsUpdated(restored);
   emit('STATE_CHANGED', { reason: 'UNDO', state: restored });
-  showBanner('UNDO', 'gold', 700);
+  showBanner('LANGKAH DIBATALKAN', 'gold', 700);
+}
+
+function clearGameOverDelay() {
+  if (gameOverModalTimer) {
+    clearTimeout(gameOverModalTimer);
+    gameOverModalTimer = null;
+  }
+  deferGameOverModal = false;
+}
+
+function findCheckingAttackers(state, kingSq, attackerColor) {
+  const attackers = [];
+  if (kingSq < 0) return attackers;
+  const kr = (kingSq / 8) | 0;
+  const kc = kingSq % 8;
+  const board = state.board;
+  const blocked = state.statuses?.blockedTiles;
+  const isBlocked = (sq) => {
+    const b = blocked?.[sq];
+    if (!b) return false;
+    return typeof b === 'number' ? b > 0 : (b.turns || 0) > 0;
+  };
+
+  // Pawns
+  const pawnRow = attackerColor === 'w' ? kr + 1 : kr - 1;
+  if (pawnRow >= 0 && pawnRow < 8) {
+    for (const dc of [-1, 1]) {
+      const pc = kc + dc;
+      if (pc >= 0 && pc < 8) {
+        const sq = pawnRow * 8 + pc;
+        const p = board[sq];
+        if (p && p.color === attackerColor && p.type === 'p') attackers.push(sq);
+      }
+    }
+  }
+
+  // Knights
+  const kDeltas = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+  for (let i = 0; i < kDeltas.length; i++) {
+    const r = kr + kDeltas[i][0];
+    const c = kc + kDeltas[i][1];
+    if (r >= 0 && r < 8 && c >= 0 && c < 8) {
+      const sq = r * 8 + c;
+      const p = board[sq];
+      if (p && p.color === attackerColor && p.type === 'n') attackers.push(sq);
+    }
+  }
+
+  // Sliding pieces (Rook/Bishop/Queen)
+  const dirs = [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]];
+  for (let d = 0; d < dirs.length; d++) {
+    const dr = dirs[d][0];
+    const dc = dirs[d][1];
+    const isDiag = d >= 4;
+    let r = kr + dr;
+    let c = kc + dc;
+    while (r >= 0 && r < 8 && c >= 0 && c < 8) {
+      const sq = r * 8 + c;
+      if (isBlocked(sq)) break;
+      const p = board[sq];
+      if (p) {
+        if (p.color === attackerColor && (p.type === 'q' || (isDiag ? p.type === 'b' : p.type === 'r'))) {
+          attackers.push(sq);
+        }
+        break;
+      }
+      r += dr;
+      c += dc;
+    }
+  }
+  return attackers;
+}
+
+function findBlockedEscapeSquares(state, kingSq) {
+  const escapes = [];
+  if (kingSq < 0) return escapes;
+  const kr = (kingSq / 8) | 0;
+  const kc = kingSq % 8;
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (dr === 0 && dc === 0) continue;
+      const r = kr + dr;
+      const c = kc + dc;
+      if (r < 0 || r >= 8 || c < 0 || c >= 8) continue;
+      const sq = r * 8 + c;
+      if (!state.board[sq]) escapes.push(sq);
+    }
+  }
+  return escapes;
 }
 
 function emitGameOver(nextState) {
-  const defeatedKingSq =
-    nextState.status === 'CHECKMATE'
-      ? findKingSq(nextState, nextState.winner === 'w' ? 'b' : 'w')
-      : -1;
+  clearGameOverDelay();
+  const isMate = nextState.status === 'CHECKMATE';
+  const defeatedKingSq = isMate
+    ? findKingSq(nextState, nextState.winner === 'w' ? 'b' : 'w')
+    : -1;
+  const attackerSquares = isMate
+    ? findCheckingAttackers(nextState, defeatedKingSq, nextState.winner)
+    : [];
+  const escapeSquares = isMate
+    ? findBlockedEscapeSquares(nextState, defeatedKingSq)
+    : [];
+
+  if (isMate) {
+    deferGameOverModal = true;
+    gameOverModalTimer = setTimeout(() => {
+      gameOverModalTimer = null;
+      deferGameOverModal = false;
+      rebuildPreviewAndHud();
+    }, 980);
+  }
+
   emit('GAME_OVER', {
     status: nextState.status,
     winner: nextState.winner,
     defeatedKingSq,
+    attackerSquares,
+    escapeSquares,
     state: nextState
   });
 }
@@ -463,7 +615,7 @@ function executeBotDecision(action, followUpSurge, quip, requestId) {
   executeBotFallbackMove();
 }
 
-function scheduleBotTurn() {
+function scheduleBotTurn(beatDelayMs = 180) {
   const state = getState();
   if (!isBotTurn(state) || uiMode === 'SURGE' || pendingPromotion || botThinking) {
     return;
@@ -483,10 +635,10 @@ function scheduleBotTurn() {
     terminateBotWorker();
     botThinking = false;
     executeBotFallbackMove();
-  }, profile.timeBudgetMs + 2200);
+  }, profile.timeBudgetMs + beatDelayMs + 2200);
 
   if (worker) {
-    // Brief 180ms visual beat so human move animation settles before bot acts
+    // Allow move or extended spell charge-up animation to breathe before bot responds
     setTimeout(() => {
       if (reqId !== activeBotRequestId || !botThinking) return;
       worker.postMessage({
@@ -497,9 +649,9 @@ function scheduleBotTurn() {
         aiColor: state.turn,
         timeBudgetMs: profile.timeBudgetMs
       });
-    }, 180);
+    }, beatDelayMs);
   } else {
-    runFallbackBotThink(reqId);
+    setTimeout(() => runFallbackBotThink(reqId), Math.max(0, beatDelayMs - 60));
   }
 }
 
@@ -515,11 +667,16 @@ function clearSelection() {
   overlay.selectedSq = -1;
   overlay.hoverSq = -1;
   overlay.legalCount = 0;
+  overlay.holoFormCount = 0;
+  overlay.holoBreakCount = 0;
   selectedLegalMoves = [];
+  tacticalHintCache.clear();
 }
 
 function clearPreview() {
   overlay.previewCount = 0;
+  overlay.previewManaCost = 0;
+  overlay.previewManaColor = '';
 }
 
 function addPreview(sq, kind) {
@@ -562,21 +719,33 @@ function inspectSquare(state, sq) {
   const blocked = state.statuses?.blockedTiles?.[sq];
   if (blocked) {
     const t = typeof blocked === 'number' ? blocked : (blocked.turns || 1);
-    return `VOID SEAL (${sqToAlgebraic(sq)}) • BLOCKED ${t}T`;
+    return `PETAK TERSEGEL (${sqToAlgebraic(sq)}) • TERKUNCI ${t} GILIRAN`;
   }
-  if (!p) return '';
+  const mirror = state.statuses?.prismMirrors?.[sq];
+  if (mirror && mirror.turns > 0) {
+    return `CERMIN PANTUL (${sqToAlgebraic(sq)}) • PANTUL LASER/VOID ${mirror.turns}G`;
+  }
+  if (!p) {
+    const ecl = (state.rituals?.auras || []).find((a) => a.type === 'ECLIPSE_CROSS' && a.focusSq === sq);
+    if (ecl) return `TITIK GERHANA (${sqToAlgebraic(sq)}) • SEDOT 1 MANA SAAT DIINJAK`;
+    return '';
+  }
 
   const tags = [];
-  if (isPieceFrozen(state, p, sq)) tags.push('FROZEN (CANNOT MOVE)');
-  if (isPiecePhased(state, p, sq)) tags.push('PHASED (IMMUNE TO CAPTURE)');
+  if (isPieceFrozen(state, p, sq)) tags.push('BEKU (TAK BISA GERAK)');
+  if (isPiecePhased(state, p, sq)) tags.push('HANTU (KEBAL DIMAKAN)');
 
   const auras = state.rituals?.auras || [];
   for (let i = 0; i < auras.length; i++) {
     const a = auras[i];
     if (a.type === 'SOUL_TETHER' && a.squares[0] === sq) {
-      tags.push('SOUL TETHER (PINNED • 0 MANA)');
+      tags.push('RANTAI JIWA (TERPIN • 0 MANA)');
     } else if (a.type === 'AEGIS_WALL' && a.squares.includes(sq)) {
-      tags.push('AEGIS WALL (SPELL IMMUNE)');
+      tags.push('PERISAI AEGIS (KEBAL SIHIR)');
+    } else if (a.type === 'BASTION_LINK' && a.squares.includes(sq)) {
+      tags.push('RANTAI BENTENG (+2M & BEKUKAN PEMAKAN)');
+    } else if (a.type === 'ECLIPSE_CROSS' && a.squares.includes(sq)) {
+      tags.push(`GAJAH GERHANA (FOKUS ${sqToAlgebraic(a.focusSq)})`);
     }
   }
 
@@ -584,8 +753,8 @@ function inspectSquare(state, sq) {
   for (let i = 0; i < armed.length; i++) {
     const r = armed[i];
     if (r.hasValidTarget && r.casterSquares.includes(sq)) {
-      const name = r.type === 'RAILGUN' ? 'RAILGUN' : 'VOID';
-      tags.push(r.ready ? `${name} ARMED (${r.cost}M)` : `${name} CHARGING (1T)`);
+      const name = r.label ? r.label.toUpperCase() : r.type;
+      tags.push(r.ready ? `${name} SIAP (${r.cost}M)` : `${name} ISI DAYA (1G)`);
     }
   }
 
@@ -605,7 +774,9 @@ function rebuildPreviewAndHud() {
   let canConfirmRitual = false;
 
   if (uiMode === 'SURGE' && activeSurge) {
-    if (activeSurge.type === 'CHAIN_LIGHT') {
+    overlay.previewManaCost = activeSurge.cost || 0;
+    overlay.previewManaColor = activeSurge.color || '';
+    if (activeSurge.type === 'CHAIN_LIGHT' || activeSurge.type === 'SHADOW_STEP') {
       const tList = activeSurge.targetSquares || [];
       if (!tList.includes(selectedSurgeTargetSq)) {
         selectedSurgeTargetSq = tList.length > 0 ? tList[0] : -1;
@@ -616,6 +787,13 @@ function rebuildPreviewAndHud() {
       }
     } else if (activeSurge.type === 'PHASE_SHIFT') {
       addPreview(activeSurge.sourceSq, 5);
+    } else if (activeSurge.type === 'SIPHON_LANCE') {
+      addPreview(activeSurge.sourceSq, 1);
+      if (typeof activeSurge.frontSq === 'number') addPreview(activeSurge.frontSq, 4);
+      if (typeof activeSurge.backSq === 'number') addPreview(activeSurge.backSq, 2);
+    } else if (activeSurge.type === 'QUANTUM_SWAP') {
+      addPreview(activeSurge.sourceSq, 5);
+      if (typeof activeSurge.partnerSq === 'number') addPreview(activeSurge.partnerSq, 5);
     }
   } else if (uiMode === 'RITUAL_TARGET') {
     selectedRitual =
@@ -625,6 +803,8 @@ function rebuildPreviewAndHud() {
       uiMode = 'NORMAL';
     } else {
       selectedRitualId = selectedRitual.id;
+      overlay.previewManaCost = selectedRitual.cost || 0;
+      overlay.previewManaColor = selectedRitual.color || state.turn;
       for (let i = 0; i < selectedRitual.casterSquares.length; i++) {
         addPreview(selectedRitual.casterSquares[i], 1);
       }
@@ -646,11 +826,11 @@ function rebuildPreviewAndHud() {
           const hitNames = ray.victims.map((v) => sqToAlgebraic(v.sq)).join(', ');
           const stopNote =
             ray.blockedBy === 'AEGIS_WALL'
-              ? ' (STOP: AEGIS)'
+              ? ' (TERTAHAN: AEGIS)'
               : ray.blockedBy === 'KING'
-                ? ' (WARD: KING)'
+                ? ' (KEBAL: RAJA)'
                 : '';
-          ritualPreviewText = `<strong>RAILGUN:</strong> DESTROY ${hitNames}${stopNote}`;
+          ritualPreviewText = `<strong>MERIAM LASER:</strong> HANCURKAN ${hitNames}${stopNote}`;
           canConfirmRitual = true;
         }
       } else if (selectedRitual.type === 'VOID_COLLAPSE') {
@@ -662,9 +842,55 @@ function rebuildPreviewAndHud() {
           addPreview(targets[i], targets[i] === selectedVoidTargetSq ? 2 : 4);
         }
         if (selectedVoidTargetSq >= 0) {
-          ritualPreviewText = `<strong>VOID COLLAPSE:</strong> DESTROY ${sqToAlgebraic(selectedVoidTargetSq)} + SEAL 2T`;
+          ritualPreviewText = `<strong>LUBANG HITAM:</strong> HANCURKAN ${sqToAlgebraic(selectedVoidTargetSq)} + SEGEL 2G`;
           canConfirmRitual = true;
         }
+      } else if (selectedRitual.type === 'PRISM_PARRY') {
+        addPreview(selectedRitual.focusSq, 5);
+        ritualPreviewText = `<strong>CERMIN PANTUL:</strong> PASANG DI ${sqToAlgebraic(selectedRitual.focusSq)} (1 GILIRAN)`;
+        canConfirmRitual = true;
+      } else if (selectedRitual.type === 'OBELISK_SEAL') {
+        const seals = selectedRitual.sealSquares || [];
+        for (let i = 0; i < seals.length; i++) addPreview(seals[i], 5);
+        ritualPreviewText = `<strong>TEMBOK OBELISK:</strong> TUTUP ${seals.map(sqToAlgebraic).join(',')} (3 GILIRAN)`;
+        canConfirmRitual = seals.length === 2;
+      } else if (selectedRitual.type === 'GRAVITY_WELL') {
+        const csq = selectedRitual.centerSq;
+        const cr = (csq / 8) | 0;
+        const cc = csq % 8;
+        for (let dr = -2; dr <= 2; dr++) {
+          for (let dc = -2; dc <= 2; dc++) {
+            const nr = cr + dr;
+            const nc = cc + dc;
+            if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+              const sq = nr * 8 + nc;
+              addPreview(sq, sq === csq ? 5 : (state.board[sq] ? 2 : 4));
+            }
+          }
+        }
+        ritualPreviewText = `<strong>PUSARAN GRAVITASI:</strong> TARIK SEMUA 5×5 KE ${sqToAlgebraic(csq)}`;
+        canConfirmRitual = true;
+      } else if (selectedRitual.type === 'BLOOD_CORONATION') {
+        addPreview(selectedRitual.apexSq, 5);
+        for (const wsq of (selectedRitual.wingSquares || [])) addPreview(wsq, 2);
+        const evName = selectedRitual.evolveType === 'b' ? 'GAJAH' : 'KUDA';
+        ritualPreviewText = `<strong>PENOBATAN DARAH:</strong> ${sqToAlgebraic(selectedRitual.apexSq)} → ${evName} + BEKU 3×3`;
+        canConfirmRitual = true;
+      } else if (selectedRitual.type === 'SOLAR_FLARE') {
+        const ksq = selectedRitual.kingSq;
+        const kr = (ksq / 8) | 0;
+        const kc = ksq % 8;
+        for (let dr = -2; dr <= 2; dr++) {
+          for (let dc = -2; dc <= 2; dc++) {
+            const nr = kr + dr;
+            const nc = kc + dc;
+            if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+              addPreview(nr * 8 + nc, nr === kr && nc === kc ? 5 : 4);
+            }
+          }
+        }
+        ritualPreviewText = `<strong>SUAR SURYA:</strong> BERSIHKAN 7×7 & DORONG MUSUH DARI ${sqToAlgebraic(ksq)}`;
+        canConfirmRitual = true;
       }
     }
   } else if (uiMode === 'SOUL_BURN') {
@@ -678,6 +904,8 @@ function rebuildPreviewAndHud() {
     mode: uiMode,
     muted: isMuted(),
     flipped: isBoardFlipped(),
+    tabletop2p: matchConfig.tabletop2p,
+    deferGameOverModal,
     canUndo: canPerformUndo(state),
     matchConfig,
     botThinking,
@@ -707,12 +935,47 @@ function exitSpecialMode() {
   rebuildPreviewAndHud();
 }
 
+function syncHoverHologram(sq) {
+  overlay.holoFormCount = 0;
+  overlay.holoBreakCount = 0;
+  if (sq < 0) return;
+  const hint = tacticalHintCache.get(sq);
+  if (!hint) return;
+
+  const pairs = hint.formPairs;
+  overlay.holoFormCount = Math.min(8, (pairs.length / 2) | 0);
+  for (let i = 0; i < overlay.holoFormCount * 2; i++) {
+    overlay.holoFormPairs[i] = pairs[i];
+  }
+
+  const breaks = hint.breakSquares;
+  overlay.holoBreakCount = Math.min(8, breaks.length);
+  for (let i = 0; i < overlay.holoBreakCount; i++) {
+    overlay.holoBreakSquares[i] = breaks[i];
+  }
+}
+
 function selectSquare(state, sq) {
   const moves = getLegalMoves(state, sq);
   overlay.selectedSq = sq;
   overlay.hoverSq = -1;
+  overlay.holoFormCount = 0;
+  overlay.holoBreakCount = 0;
   selectedLegalMoves = moves;
+  tacticalHintCache.clear();
   inspectorText = inspectSquare(state, sq);
+
+  const curArmed = state.rituals?.armed || [];
+  const mover = state.turn;
+  const enemy = oppositeColor(mover);
+  const existingOwnIds = new Set();
+  const existingEnemyRituals = [];
+  for (let i = 0; i < curArmed.length; i++) {
+    const r = curArmed[i];
+    if (!r.hasValidTarget) continue;
+    if (r.color === mover) existingOwnIds.add(r.id);
+    else if (r.color === enemy) existingEnemyRituals.push(r);
+  }
 
   let count = 0;
   for (let i = 0; i < moves.length; i++) {
@@ -730,6 +993,49 @@ function selectSquare(state, sq) {
     else if (m.castle) overlay.legalKinds[count] = 2;
     else if (m.capture) overlay.legalKinds[count] = 1;
     else overlay.legalKinds[count] = 0;
+
+    // Event-driven Tactical Hologram 1-step preview (runs once on piece tap, never in rAF!)
+    let flag = 0;
+    const simState = applyMove(state, m);
+    if (simState !== state) {
+      const simScan = scanBoardRituals(simState);
+      const simArmed = simScan?.armed || [];
+      const formPairs = [];
+      const breakSquares = [];
+      const nextEnemyIds = new Set();
+
+      for (let k = 0; k < simArmed.length; k++) {
+        const r = simArmed[k];
+        if (!r.hasValidTarget) continue;
+        if (r.color === mover && !existingOwnIds.has(r.id)) {
+          flag |= 1;
+          const cs = r.casterSquares || [];
+          if (cs.length === 2) {
+            formPairs.push(cs[0], cs[1]);
+          } else if (cs.length === 3) {
+            formPairs.push(cs[0], cs[1], cs[1], cs[2], cs[2], cs[0]);
+          }
+        } else if (r.color === enemy) {
+          nextEnemyIds.add(r.id);
+        }
+      }
+
+      for (let k = 0; k < existingEnemyRituals.length; k++) {
+        const er = existingEnemyRituals[k];
+        if (!nextEnemyIds.has(er.id)) {
+          flag |= 2;
+          if (er.casterSquares && er.casterSquares.length > 0) {
+            breakSquares.push(er.casterSquares[0]);
+          }
+        }
+      }
+
+      if (flag !== 0) {
+        tacticalHintCache.set(m.to, { formPairs, breakSquares });
+      }
+    }
+
+    overlay.legalFlags[count] = flag;
     count++;
   }
   overlay.legalCount = count;
@@ -755,16 +1061,19 @@ function startMoveAnimation(move, nextState) {
   const movedPiece = nextState.board[move.to];
   if (!movedPiece) return;
 
+  const pt = move.piece.type;
   moveAnim.active = true;
   moveAnim.elapsed = 0;
-  moveAnim.duration = move.piece.type === 'n' ? 0.16 : 0.13;
+  // Signature Movement Choreography timing & arc per piece role!
+  moveAnim.duration = pt === 'n' ? 0.18 : (pt === 'r' || pt === 'q' ? 0.15 : (pt === 'b' ? 0.14 : 0.12));
   moveAnim.piece = movedPiece;
   moveAnim.fromX = sqX(move.from);
   moveAnim.fromY = sqY(move.from);
   moveAnim.toX = sqX(move.to);
   moveAnim.toY = sqY(move.to);
   moveAnim.toSq = move.to;
-  moveAnim.hopHeight = move.piece.type === 'n' ? 7 : (move.capture ? 4 : 3);
+  moveAnim.hopHeight = pt === 'n' ? 10 : (pt === 'r' ? 0 : (pt === 'q' ? 3 : (pt === 'b' ? 1 : 3)));
+  moveAnim.trailStep = 0;
 
   if (move.castle && move.rookFrom >= 0 && move.rookTo >= 0) {
     moveAnim.rookActive = true;
@@ -783,6 +1092,8 @@ function startMoveAnimation(move, nextState) {
   landingFx.active = false;
   landingFx.cx = moveAnim.toX + 12;
   landingFx.cy = moveAnim.toY + 18;
+  landingFx.sq = move.to;
+  landingFx.pieceType = pt;
   landingFx.color = move.capture ? '#ff4d79' : (move.castle ? '#f7c948' : '#5eead4');
 }
 
@@ -822,7 +1133,8 @@ function commitMove(move, opts = {}) {
     uiMode = 'SURGE';
     activeSurge = affordableSurges[0];
     selectedSurgeTargetSq =
-      activeSurge.type === 'CHAIN_LIGHT' && activeSurge.targetSquares.length > 0
+      (activeSurge.type === 'CHAIN_LIGHT' || activeSurge.type === 'SHADOW_STEP') &&
+      activeSurge.targetSquares.length > 0
         ? activeSurge.targetSquares[0]
         : -1;
   } else {
@@ -839,19 +1151,19 @@ function commitMove(move, opts = {}) {
   } else if (nextState.status === 'CHECK') {
     triggerShake(2.5, 0.16);
     triggerFlash('#ff2e55', 2);
-    showBanner('CHECK!', 'danger', 1300);
+    showBanner('SKAK!', 'danger', 1300);
   } else if (fx.disruptedRituals && fx.disruptedRituals.length > 0) {
     triggerShake(2, 0.14);
     triggerFlash('#38bdf8', 2);
-    showBanner('RITUAL BROKEN +1M!', 'cyan', 1250);
+    showBanner('RITUAL PUTUS +1 MANA!', 'cyan', 1250);
   } else if (fx.sanctuaryPushed && fx.sanctuaryPushed.length > 0) {
     triggerShake(2, 0.14);
-    showBanner(`SANCTUARY PULSE (${fx.sanctuaryPushed.length})`, 'gold', 1200);
+    showBanner(`GELOMBANG ROKADE (${fx.sanctuaryPushed.length})`, 'gold', 1200);
   } else if (move.castle) {
-    showBanner(move.castle === 'K' ? 'CASTLE O-O' : 'CASTLE O-O-O', 'gold', 950);
+    showBanner(move.castle === 'K' ? 'ROKADE PENDEK' : 'ROKADE PANJANG', 'gold', 950);
   } else if (fx.tetherBlockedMana) {
     triggerShake(1.5, 0.09);
-    showBanner('SOUL TETHER • 0 MANA!', 'danger', 1150);
+    showBanner('RANTAI JIWA • 0 MANA!', 'danger', 1150);
   } else if (move.capture) {
     triggerShake(1.5, 0.09);
   }
@@ -876,6 +1188,28 @@ function commitMove(move, opts = {}) {
       manaSpent: 0,
       sourceSq: move.to,
       pushed: fx.sanctuaryPushed,
+      state: nextState
+    });
+  }
+
+  if (fx.bastionTriggered) {
+    showBanner(`RANTAI BENTENG! +${fx.bastionBonusMana}M & BEKU`, 'cyan', 1300);
+    emit('SPELL_CAST', {
+      spellType: 'BASTION_TRIGGER',
+      color: fx.bastionOwner,
+      manaSpent: 0,
+      targetSq: fx.bastionFrozenSq >= 0 ? fx.bastionFrozenSq : move.to,
+      state: nextState
+    });
+  }
+
+  if (fx.eclipseDrained) {
+    showBanner('SALIB GERHANA! -1 MANA', 'gold', 1100);
+    emit('SPELL_CAST', {
+      spellType: 'ECLIPSE_DRAIN',
+      color: fx.eclipseOwner,
+      manaSpent: 0,
+      sourceSq: fx.eclipseFocusSq,
       state: nextState
     });
   }
@@ -917,11 +1251,17 @@ function commitMajorRitualDirect(ritualId, options = {}) {
   overlay.lastTo = fx.destroyed[0]?.sq ?? -1;
   syncCheckKingSq(nextState);
 
-  showBanner(
-    options.quip || (fx.spellType === 'RAILGUN' ? 'PIERCING RAILGUN!' : 'VOID COLLAPSE!'),
-    fx.spellType === 'RAILGUN' ? 'cyan' : 'gold',
-    1500
-  );
+  const bannerMap = {
+    RAILGUN: fx.reflected ? 'CERMIN PANTUL 180°!' : 'MERIAM LASER!',
+    VOID_COLLAPSE: fx.reflected ? 'VOID TERTANGKAL!' : 'LUBANG HITAM!',
+    PRISM_PARRY: 'CERMIN PANTUL AKTIF!',
+    OBELISK_SEAL: 'TEMBOK OBELISK (3G)!',
+    GRAVITY_WELL: 'PUSARAN GRAVITASI!',
+    BLOOD_CORONATION: 'PENOBATAN DARAH!',
+    SOLAR_FLARE: 'SUAR SURYA!'
+  };
+  const bannerVariant = (fx.spellType === 'RAILGUN' || fx.spellType === 'PRISM_PARRY') ? 'cyan' : 'gold';
+  showBanner(options.quip || bannerMap[fx.spellType] || fx.spellType, bannerVariant, 1600);
 
   for (let i = 0; i < fx.destroyed.length; i++) {
     const d = fx.destroyed[i];
@@ -937,16 +1277,7 @@ function commitMajorRitualDirect(ritualId, options = {}) {
   }
 
   emit('SPELL_CAST', {
-    spellType: fx.spellType,
-    color: fx.color,
-    manaSpent: fx.manaSpent,
-    casterSquares: fx.casterSquares,
-    beamSquares: fx.beamSquares,
-    triangleSquares: fx.triangleSquares,
-    destroyed: fx.destroyed,
-    blockedTilesAdded: fx.blockedTilesAdded,
-    blockedBy: fx.blockedBy,
-    blockedSq: fx.blockedSq,
+    ...fx,
     state: nextState
   });
 
@@ -976,7 +1307,7 @@ function commitMajorRitual() {
   }
 
   if (!commitMajorRitualDirect(ritual.id, options)) {
-    showBanner('CANNOT CAST (KING IN CHECK)', 'danger', 1100);
+    showBanner('TIDAK BISA CAST (RAJA SKAK)', 'danger', 1100);
   }
 }
 
@@ -992,20 +1323,17 @@ function commitBotSurge(followUpSurge, quip) {
   inspectorText = quip || '';
 
   const fx = nextState.lastEffect;
-  showBanner(
-    quip || (fx.spellType === 'CHAIN_LIGHT' ? 'CHAIN LIGHTNING!' : 'PHASE SHIFT!'),
-    'cyan',
-    1400
-  );
+  const surgeLabels = {
+    CHAIN_LIGHT: 'PETIR BERANTAI!',
+    PHASE_SHIFT: 'WUJUD HANTU!',
+    SIPHON_LANCE: 'TOMBAK SEDOT!',
+    SHADOW_STEP: 'LANGKAH BAYANGAN!',
+    QUANTUM_SWAP: 'TUKAR CERMIN!'
+  };
+  showBanner(quip || surgeLabels[fx.spellType] || fx.spellType, 'cyan', 1450);
 
   emit('SPELL_CAST', {
-    spellType: fx.spellType,
-    color: fx.color,
-    manaSpent: fx.manaSpent,
-    sourceSq: fx.sourceSq,
-    targetSq: fx.targetSq,
-    forkedSquares: fx.forkedSquares,
-    discoveredHits: fx.discoveredHits,
+    ...fx,
     state: nextState
   });
 
@@ -1035,20 +1363,17 @@ function commitTacticalSurge() {
   syncCheckKingSq(nextState);
 
   const fx = nextState.lastEffect;
-  showBanner(
-    fx.spellType === 'CHAIN_LIGHT' ? 'CHAIN LIGHTNING! FROZEN' : 'PHASE SHIFT! IMMUNE 1T',
-    'cyan',
-    1200
-  );
+  const surgeBanners = {
+    CHAIN_LIGHT: 'PETIR BERANTAI! TARGET BEKU',
+    PHASE_SHIFT: 'WUJUD HANTU! KEBAL 1 GILIRAN',
+    SIPHON_LANCE: `TOMBAK SEDOT! +${fx.manaStolen || 0} MANA`,
+    SHADOW_STEP: 'LANGKAH BAYANGAN!',
+    QUANTUM_SWAP: 'TUKAR CERMIN!'
+  };
+  showBanner(surgeBanners[fx.spellType] || fx.spellType, 'cyan', 1350);
 
   emit('SPELL_CAST', {
-    spellType: fx.spellType,
-    color: fx.color,
-    manaSpent: fx.manaSpent,
-    sourceSq: fx.sourceSq,
-    targetSq: fx.targetSq,
-    forkedSquares: fx.forkedSquares,
-    discoveredHits: fx.discoveredHits,
+    ...fx,
     state: nextState
   });
 
@@ -1078,7 +1403,7 @@ function commitSoulBurnDirect(sq, quip = '') {
   overlay.lastTo = fx.sq;
   syncCheckKingSq(nextState);
 
-  showBanner(quip || `SOUL BURN +${fx.manaGained} MANA!`, 'gold', 1350);
+  showBanner(quip || `BAKAR JIWA +${fx.manaGained} MANA!`, 'gold', 1350);
 
   emit('SOUL_BURN', {
     color: fx.color,
@@ -1100,7 +1425,7 @@ function commitSoulBurnDirect(sq, quip = '') {
 
 function commitSoulBurn() {
   if (!commitSoulBurnDirect(selectedBurnSq)) {
-    showBanner('CANNOT SACRIFICE THIS PIECE', 'danger', 1000);
+    showBanner('BIDAK INI TIDAK BISA DIKORBANKAN', 'danger', 1000);
   }
 }
 
@@ -1143,6 +1468,7 @@ function loadBoardState(freshState, reason = 'RESET', bannerHint = '') {
 
   clearSelection();
   clearPreview();
+  clearGameOverDelay();
   overlay.lastFrom = -1;
   overlay.lastTo = -1;
   overlay.checkKingSq = -1;
@@ -1151,6 +1477,10 @@ function loadBoardState(freshState, reason = 'RESET', bannerHint = '') {
   landingFx.active = false;
   clearParticles();
   clearSpellFx();
+  clearBoardJuice();
+  if (reason === 'RESET') {
+    triggerSummonCascade();
+  }
 
   syncCheckKingSq(freshState);
   emitRitualsUpdated(freshState);
@@ -1164,7 +1494,7 @@ function startPuzzle(puzzleId) {
   activePuzzle = built.puzzle;
   puzzleSolvedInSession = false;
   applyBoardFlip(false, false);
-  loadBoardState(built.state, 'RESET', `PUZZLE: ${built.puzzle.goal}`);
+  loadBoardState(built.state, 'RESET', `TEKA-TEKI: ${built.puzzle.goal}`);
   showBanner(built.puzzle.title, 'gold', 1500);
 }
 
@@ -1186,7 +1516,10 @@ function handleTileDown(sq) {
 
   // Handle special targeting modes first
   if (uiMode === 'SURGE' && activeSurge) {
-    if (activeSurge.type === 'CHAIN_LIGHT' && activeSurge.targetSquares.includes(sq)) {
+    if (
+      (activeSurge.type === 'CHAIN_LIGHT' || activeSurge.type === 'SHADOW_STEP') &&
+      activeSurge.targetSquares.includes(sq)
+    ) {
       if (selectedSurgeTargetSq === sq) {
         commitTacticalSurge();
       } else {
@@ -1301,7 +1634,11 @@ function handleTileDown(sq) {
 
 function handleTileMove(sq) {
   if (uiMode !== 'NORMAL' || dragOriginSq < 0 || pendingPromotion) return;
-  overlay.hoverSq = sq >= 0 && isLegalTargetSq(sq) ? sq : -1;
+  const nextHover = sq >= 0 && isLegalTargetSq(sq) ? sq : -1;
+  if (nextHover !== overlay.hoverSq) {
+    overlay.hoverSq = nextHover;
+    syncHoverHologram(nextHover);
+  }
 }
 
 function handleTileUp(sq) {
@@ -1329,22 +1666,62 @@ function handleTileUp(sq) {
   dragOriginSq = -1;
   pendingDeselectSq = -1;
   overlay.hoverSq = -1;
+  syncHoverHologram(-1);
 }
 
 function handleTouchCancel() {
   dragOriginSq = -1;
   pendingDeselectSq = -1;
   overlay.hoverSq = -1;
+  syncHoverHologram(-1);
 }
 
-function updateAnimations(dt) {
+function updateAnimations(dt, elapsed) {
+  const state = getState();
+  updateAndRenderAmbientSanctuary(dt, elapsed, state);
+  tickHudPortraits(state, elapsed, matchConfig, isBoardFlipped());
+
   if (moveAnim.active) {
     moveAnim.elapsed += dt;
+    const rawT = Math.min(1, moveAnim.elapsed / moveAnim.duration);
+    const inv = 1 - rawT;
+    const ease = 1 - inv * inv * inv;
+    const curX = Math.round(moveAnim.fromX + (moveAnim.toX - moveAnim.fromX) * ease);
+    const curY = Math.round(moveAnim.fromY + (moveAnim.toY - moveAnim.fromY) * ease);
+    const pt = moveAnim.piece?.type;
+
+    // Signature mid-flight trails (Bishop afterimage, Rook stone scrape, Queen crown sparkles)
+    if (pt === 'b' && rawT >= 0.28 && moveAnim.trailStep < 2) {
+      if ((moveAnim.trailStep === 0 && rawT >= 0.28) || (moveAnim.trailStep === 1 && rawT >= 0.58)) {
+        moveAnim.trailStep++;
+        spawnAfterimage(moveAnim.piece, curX, curY, 0.14);
+      }
+    } else if (pt === 'q' && rawT >= 0.32 && moveAnim.trailStep < 2) {
+      if ((moveAnim.trailStep === 0 && rawT >= 0.32) || (moveAnim.trailStep === 1 && rawT >= 0.62)) {
+        moveAnim.trailStep++;
+        spawnAfterimage(moveAnim.piece, curX, curY, 0.12);
+        spawnBurst(curX + 12, curY + 12, 2, moveAnim.piece.color === 'w' ? '#fde047' : '#ff4d79', 24, 0.22, 1, 0);
+      }
+    } else if (pt === 'r' && rawT >= 0.25 && moveAnim.trailStep < 2) {
+      if ((moveAnim.trailStep === 0 && rawT >= 0.25) || (moveAnim.trailStep === 1 && rawT >= 0.60)) {
+        moveAnim.trailStep++;
+        spawnBurst(curX + 12, curY + 19, 2, '#9e95b8', 22, 0.18, 0, 20);
+      }
+    }
+
     if (moveAnim.elapsed >= moveAnim.duration) {
       moveAnim.active = false;
       moveAnim.rookActive = false;
       landingFx.active = true;
       landingFx.elapsed = 0;
+
+      // Piece-weight landing impact dust & subtle shake
+      if (landingFx.pieceType === 'r' || landingFx.pieceType === 'q') {
+        triggerShake(1.2, 0.07);
+        spawnBurst(landingFx.cx, landingFx.cy, 5, landingFx.color, 34, 0.20, 1, 0);
+      } else if (landingFx.pieceType === 'n') {
+        spawnBurst(landingFx.cx, landingFx.cy, 6, '#dfd8f0', 38, 0.22, 0, 24);
+      }
     }
   }
 
@@ -1355,6 +1732,11 @@ function updateAnimations(dt) {
     }
   }
 
+  updateBoardJuice(dt, state);
+  const sweep = getTurnSweepState();
+  overlay.turnSweepProgress = sweep.progress;
+  overlay.turnSweepDir = sweep.dir;
+
   updateParticles(dt);
   updateSpellFx(dt);
 }
@@ -1363,6 +1745,7 @@ function renderFrame(ctx, elapsed) {
   const state = getState();
   drawBoard(ctx, state, elapsed, overlay);
   renderAuras(ctx, state, elapsed);
+  renderBoardJuiceUnder(ctx, state, elapsed);
 
   const board = state.board;
   for (let sq = 0; sq < 64; sq++) {
@@ -1376,16 +1759,22 @@ function renderFrame(ctx, elapsed) {
     const ty = sqY(sq);
     const isSelected = sq === overlay.selectedSq || (uiMode === 'SOUL_BURN' && sq === selectedBurnSq);
     const isPhased = isPiecePhased(state, piece, sq);
+    const isCheckKing = sq === overlay.checkKingSq;
+    const isLandingSquash = landingFx.active && landingFx.elapsed < 0.055 && sq === landingFx.sq;
 
-    let liftPx = 0;
-    let bobY = 0;
-    if (isSelected) {
-      liftPx = 2 + ((((elapsed * 5) | 0) & 1) ? 1 : 0);
-    } else if (piece.type === 'k') {
-      bobY = Math.round(Math.sin(elapsed * 2.5));
-    }
+    const jp = getPieceJuiceProps(sq, piece, elapsed, isSelected, isCheckKing, isLandingSquash);
+    if (jp.hidden) continue;
 
-    drawPiece(ctx, piece, tx, ty, bobY, liftPx, isPhased ? 0.58 : 1);
+    drawPiece(ctx, piece, tx, ty, jp.offsetY, jp.liftPx, isPhased ? 0.58 : 1, jp);
+  }
+
+  // Hover/Drag Tactical Hologram Ghost Piece on destination square
+  if (overlay.hoverSq >= 0 && overlay.selectedSq >= 0 && state.board[overlay.selectedSq]) {
+    const ghostPiece = state.board[overlay.selectedSq];
+    drawPiece(ctx, ghostPiece, sqX(overlay.hoverSq), sqY(overlay.hoverSq), 0, 2, 0.44, {
+      noShadow: true,
+      glintColor: '#fde047'
+    });
   }
 
   if (moveAnim.active) {
@@ -1403,7 +1792,9 @@ function renderFrame(ctx, elapsed) {
 
     const px = Math.round(moveAnim.fromX + (moveAnim.toX - moveAnim.fromX) * ease);
     const py = Math.round(moveAnim.fromY + (moveAnim.toY - moveAnim.fromY) * ease);
-    drawPiece(ctx, moveAnim.piece, px, py, 0, hop, 1);
+    drawPiece(ctx, moveAnim.piece, px, py, 0, hop, 1, {
+      glintColor: moveAnim.piece.type === 'q' ? '#fde047' : null
+    });
   }
 
   if (landingFx.active) {
@@ -1418,6 +1809,7 @@ function renderFrame(ctx, elapsed) {
   }
 
   renderForegroundAuras(ctx, state, elapsed);
+  renderBoardJuiceOver(ctx, state, elapsed);
   renderSpellFx(ctx);
   renderParticles(ctx);
 }
@@ -1425,11 +1817,13 @@ function renderFrame(ctx, elapsed) {
 function boot() {
   loadPrefsAndStats();
   const canvas = document.getElementById('game-canvas');
+  initAmbientSanctuary(document.getElementById('ambient-bg-canvas'));
   initPixelCanvas(canvas);
   initBoardCache();
   initSpriteAtlas();
   initParticlePool();
   initSpellFx();
+  initBoardJuice();
   initAudio();
   applyBoardFlip(matchConfig.flipped, false);
 
@@ -1439,6 +1833,12 @@ function boot() {
     onToggleFlip() {
       applyBoardFlip(!isBoardFlipped(), true);
       rebuildPreviewAndHud();
+    },
+    onToggleTabletop() {
+      matchConfig.tabletop2p = !matchConfig.tabletop2p;
+      savePrefs();
+      rebuildPreviewAndHud();
+      showBanner(matchConfig.tabletop2p ? 'MODE MEJA 180° AKTIF' : 'MODE SEJAJAR AKTIF', 'cyan', 900);
     },
     onOpenCodex() {
       openCodex();
@@ -1463,9 +1863,9 @@ function boot() {
       resetMatch();
       if (matchConfig.gameMode === 'ai') {
         const label = AI_PROFILES[matchConfig.difficulty].label;
-        showBanner(`VS ${label} (${matchConfig.humanColor === 'w' ? 'WHITE' : 'BLACK'})`, 'cyan', 1200);
+        showBanner(`LAWAN ${label} (${matchConfig.humanColor === 'w' ? 'PUTIH' : 'HITAM'})`, 'cyan', 1200);
       } else {
-        showBanner('PASS & PLAY (2P)', 'gold', 1000);
+        showBanner('MAIN BERDUA (2P)', 'gold', 1000);
       }
     },
     onToggleMute() {
@@ -1549,14 +1949,14 @@ function boot() {
       matchConfig.humanColor = cfg.humanColor === 'b' ? 'b' : 'w';
       applyBoardFlip(matchConfig.humanColor === 'b', true);
       resetMatch();
-      showBanner(`VS ${AI_PROFILES[matchConfig.difficulty].label}!`, 'cyan', 1200);
+      showBanner(`LAWAN ${AI_PROFILES[matchConfig.difficulty].label}!`, 'cyan', 1200);
     },
     onStartPassPlay() {
       activePuzzle = null;
       matchConfig.gameMode = '2p';
       applyBoardFlip(false, true);
       resetMatch();
-      showBanner('PASS & PLAY (2P)', 'gold', 1000);
+      showBanner('MAIN BERDUA (2P)', 'gold', 1000);
     },
     onStartPuzzle(puzzleId) {
       startPuzzle(puzzleId);
@@ -1571,8 +1971,8 @@ function boot() {
         statsStore.puzzlesSolved.push(activePuzzle.id);
         saveStats();
       }
-      inspectorText = `★ PUZZLE SOLVED! (${activePuzzle.title})`;
-      showBanner('★ PUZZLE SOLVED! ★', 'gold', 2200);
+      inspectorText = `★ TEKA-TEKI SELESAI! (${activePuzzle.title})`;
+      showBanner('★ TEKA-TEKI SELESAI! ★', 'gold', 2200);
       rebuildPreviewAndHud();
     }
   }
@@ -1589,10 +1989,14 @@ function boot() {
 
   on('STATE_CHANGED', ({ reason, state }) => {
     syncCheckKingSq(state);
+    syncBoardJuiceState(state);
     rebuildPreviewAndHud();
-    if (reason !== 'UNDO') {
-      scheduleBotTurn();
-    }
+      if (reason !== 'UNDO') {
+        const delay = reason === 'RITUAL'
+          ? 1450
+          : (reason === 'SOUL_BURN' ? 1120 : (reason === 'SURGE' ? 980 : 180));
+        scheduleBotTurn(delay);
+      }
   });
 
   on('GAME_OVER', (ev) => {
@@ -1620,6 +2024,7 @@ function boot() {
   const initialState = getState();
   syncRitualsForTurn(null, initialState);
   syncCheckKingSq(initialState);
+  syncBoardJuiceState(initialState);
   rebuildPreviewAndHud();
   showTitleScreen(statsStore, matchConfig);
 

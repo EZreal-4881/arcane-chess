@@ -135,7 +135,53 @@ export function renderAuras(ctx, state, elapsed = 0) {
 
         // Dark crimson shackle ring around pinned tile
         drawPixelCircle(ctx, vx, vy, 9, pulse ? '#fb7185' : '#c026d3', false);
+      } else if (aura.type === 'BASTION_LINK') {
+        const [sqA, sqB] = aura.squares;
+        const ax = sqCenterX(sqA);
+        const ay = sqCenterY(sqA);
+        const bx = sqCenterX(sqB);
+        const by = sqCenterY(sqB);
+        const shift = (elapsed * 8) | 0;
+        const linkMask = ((0b1111001111001100 >>> (shift & 3)) | (0b1111001111001100 << (16 - (shift & 3)))) & 0xFFFF;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        drawPixelLine(ctx, ax, ay, bx, by, '#38bdf8', 3, linkMask);
+        drawPixelLine(ctx, ax, ay, bx, by, pulse ? '#fde047' : '#e0f2fe', 1);
+        ctx.restore();
+        drawCorners(ctx, sqOriginX(sqA) + 1, sqOriginY(sqA) + 1, ts - 2, 5, '#38bdf8');
+        drawCorners(ctx, sqOriginX(sqB) + 1, sqOriginY(sqB) + 1, ts - 2, 5, '#38bdf8');
+      } else if (aura.type === 'ECLIPSE_CROSS') {
+        const [b1, b2] = aura.squares;
+        const fsq = aura.focusSq;
+        const fx = sqCenterX(fsq);
+        const fy = sqCenterY(fsq);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        drawPixelLine(ctx, sqCenterX(b1), sqCenterY(b1), fx, fy, '#7e22ce', 1, 0b1010101010101010);
+        drawPixelLine(ctx, sqCenterX(b2), sqCenterY(b2), fx, fy, '#7e22ce', 1, 0b1010101010101010);
+        drawPixelCircle(ctx, fx, fy, 7 + pulse, pulse ? '#e879f9' : '#9333ea', false);
+        ctx.restore();
+        drawDitherRect(ctx, sqOriginX(fsq) + 5, sqOriginY(fsq) + 5, ts - 10, ts - 10, '#c084fc', 0.25, phase, phase);
       }
+    }
+  }
+
+  // 2b. Active PRISM_PARRY Crystal Mirrors on board!
+  const mirrors = statuses?.prismMirrors;
+  if (mirrors) {
+    for (const key of Object.keys(mirrors)) {
+      const m = mirrors[key];
+      if (!m || m.turns <= 0) continue;
+      const msq = parseInt(key, 10);
+      const tx = sqOriginX(msq);
+      const ty = sqOriginY(msq);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      drawDitherRect(ctx, tx + 3, ty + 3, ts - 6, ts - 6, '#38bdf8', 0.30, phase, -phase);
+      drawPixelLine(ctx, tx + 4, ty + ts - 5, tx + ts - 5, ty + 4, pulse ? '#ffffff' : '#67e8f9', 2);
+      drawPixelLine(ctx, tx + 6, ty + ts - 4, tx + ts - 4, ty + 6, '#fde047', 1);
+      ctx.restore();
+      drawCorners(ctx, tx + 1, ty + 1, ts - 2, 5, pulse ? '#ffffff' : '#38bdf8');
     }
   }
 
@@ -193,6 +239,43 @@ export function renderAuras(ctx, state, elapsed = 0) {
             drawDitherRect(ctx, sqOriginX(tsq) + 3, sqOriginY(tsq) + 3, ts - 6, ts - 6, '#a855f7', 0.25, phase, -phase);
           }
         }
+      } else if (r.type === 'PRISM_PARRY' && typeof r.focusSq === 'number') {
+        const fx = sqCenterX(r.focusSq);
+        const fy = sqCenterY(r.focusSq);
+        const col = isReady ? (pulse ? '#ffffff' : '#67e8f9') : '#d97706';
+        drawPixelLine(ctx, sqCenterX(casters[0]), sqCenterY(casters[0]), fx, fy, col, 1, isReady ? 0xFFFF : chargeMask);
+        drawPixelLine(ctx, sqCenterX(casters[1]), sqCenterY(casters[1]), fx, fy, col, 1, isReady ? 0xFFFF : chargeMask);
+        drawPixelCircle(ctx, fx, fy, 6 + (isReady ? pulse : 0), col, false);
+      } else if (r.type === 'OBELISK_SEAL' && r.sealSquares) {
+        const col = isReady ? (pulse ? '#fde047' : '#fb923c') : '#b45309';
+        drawPixelLine(ctx, sqCenterX(casters[0]), sqCenterY(casters[0]), sqCenterX(casters[1]), sqCenterY(casters[1]), col, 1, isReady ? 0xFFFF : chargeMask);
+        for (let s = 0; s < r.sealSquares.length; s++) {
+          const ssq = r.sealSquares[s];
+          drawDitherRect(ctx, sqOriginX(ssq) + 4, sqOriginY(ssq) + 4, ts - 8, ts - 8, col, isReady ? 0.30 : 0.16, 0, -phase);
+        }
+      } else if (r.type === 'GRAVITY_WELL' && typeof r.centerSq === 'number') {
+        const cx = sqCenterX(r.centerSq);
+        const cy = sqCenterY(r.centerSq);
+        const col = isReady ? (pulse ? '#e879f9' : '#818cf8') : '#d97706';
+        for (let c = 0; c < casters.length; c++) {
+          drawPixelLine(ctx, sqCenterX(casters[c]), sqCenterY(casters[c]), cx, cy, col, 1, isReady ? 0xFFFF : chargeMask);
+        }
+        drawPixelCircle(ctx, cx, cy, isReady ? (8 - pulse * 2) : 6, col, false);
+      } else if (r.type === 'BLOOD_CORONATION' && casters.length === 3) {
+        const ax = sqCenterX(casters[0]);
+        const ay = sqCenterY(casters[0]);
+        const col = isReady ? (pulse ? '#fde047' : '#ff4d79') : '#b45309';
+        drawPixelLine(ctx, sqCenterX(casters[1]), sqCenterY(casters[1]), ax, ay, col, isReady ? 2 : 1, isReady ? 0xFFFF : chargeMask);
+        drawPixelLine(ctx, sqCenterX(casters[2]), sqCenterY(casters[2]), ax, ay, col, isReady ? 2 : 1, isReady ? 0xFFFF : chargeMask);
+        drawPixelCircle(ctx, ax, ay, 8 + (isReady ? pulse : 0), col, false);
+      } else if (r.type === 'SOLAR_FLARE' && typeof r.kingSq === 'number') {
+        const kx = sqCenterX(r.kingSq);
+        const ky = sqCenterY(r.kingSq);
+        const col = isReady ? (pulse ? '#ffffff' : '#fde047') : '#d97706';
+        for (let c = 1; c < casters.length; c++) {
+          drawPixelLine(ctx, sqCenterX(casters[c]), sqCenterY(casters[c]), kx, ky, col, 1, isReady ? 0xFFFF : chargeMask);
+        }
+        drawPixelCircle(ctx, kx, ky, 10 + (isReady ? pulse * 2 : 0), col, false);
       }
     }
 

@@ -95,8 +95,8 @@ const PST_MAP = {
 export const AI_PROFILES = Object.freeze({
   novice: Object.freeze({
     id: 'novice',
-    label: 'NOVICE',
-    desc: 'IMPULSIVE • EASILY BAITED BY GAMBITS',
+    label: 'PEMULA',
+    desc: 'SANTAI • MUDAH TERPANCING JEBAKAN',
     maxDepth: 2,
     timeBudgetMs: 600,
     manaValue: 12,
@@ -107,17 +107,25 @@ export const AI_PROFILES = Object.freeze({
     allowSoulBurn: false,
     surgeThreshold: 70,
     quips: Object.freeze({
-      RAILGUN: 'NOVICE: WHOA! LASER BEAM GO!',
-      VOID_COLLAPSE: 'NOVICE: OOH, PURPLE TRIANGLE!',
-      CHAIN_LIGHT: 'NOVICE: ZAP! STAY STILL!',
-      PHASE_SHIFT: 'NOVICE: YOU CAN\'T HIT ME!',
-      SOUL_BURN: 'NOVICE: MORE MANA PLEASE!'
+      RAILGUN: 'PEMULA: WIH! TEMBAK LASER!',
+      VOID_COLLAPSE: 'PEMULA: ASYIK, SEGITIGA UNGU!',
+      CHAIN_LIGHT: 'PEMULA: ZZZAP! DIAM DI SITU!',
+      PHASE_SHIFT: 'PEMULA: GAK BISA KENA AKU!',
+      SIPHON_LANCE: 'PEMULA: PINJAM MANA-NYA YA!',
+      SHADOW_STEP: 'PEMULA: KABUR DULU AH!',
+      QUANTUM_SWAP: 'PEMULA: TUKAR TEMPAT!',
+      PRISM_PARRY: 'PEMULA: PASANG CERMIN!',
+      OBELISK_SEAL: 'PEMULA: TUTUP JALANNYA!',
+      GRAVITY_WELL: 'PEMULA: SINI SEMUA KUMPUL!',
+      BLOOD_CORONATION: 'PEMULA: PIONKU NAIK PANGKAT!',
+      SOLAR_FLARE: 'PEMULA: SILAU MEN!',
+      SOUL_BURN: 'PEMULA: BUTUH MANA TAMBAHAN!'
     })
   }),
   arcanist: Object.freeze({
     id: 'arcanist',
-    label: 'ARCANIST',
-    desc: 'BALANCED • GUARDS AGAINST RITUALS',
+    label: 'PENYIHIR',
+    desc: 'SEIMBANG • WASPADA TERHADAP RITUAL',
     maxDepth: 3,
     timeBudgetMs: 900,
     manaValue: 20,
@@ -128,17 +136,25 @@ export const AI_PROFILES = Object.freeze({
     allowSoulBurn: true,
     surgeThreshold: 25,
     quips: Object.freeze({
-      RAILGUN: 'ARCANIST: BATTERY LOCKED — FIRE!',
-      VOID_COLLAPSE: 'ARCANIST: SEALED IN THE VOID!',
-      CHAIN_LIGHT: 'ARCANIST: FORKED AND FROZEN!',
-      PHASE_SHIFT: 'ARCANIST: STEPPING OUT OF PHASE!',
-      SOUL_BURN: 'ARCANIST: A CALCULATED SACRIFICE.'
+      RAILGUN: 'PENYIHIR: BARISAN TERKUNCI — TEMBAK!',
+      VOID_COLLAPSE: 'PENYIHIR: TERSEGEL DALAM KEHAMPAAN!',
+      CHAIN_LIGHT: 'PENYIHIR: GARPU PETIR — BEKUKAN!',
+      PHASE_SHIFT: 'PENYIHIR: MENEMBUS DIMENSI BAYANGAN!',
+      SIPHON_LANCE: 'PENYIHIR: MANA-MU KINI MILIKKU!',
+      SHADOW_STEP: 'PENYIHIR: SERANG LALU MENGHILANG!',
+      QUANTUM_SWAP: 'PENYIHIR: PERTUKARAN CERMIN!',
+      PRISM_PARRY: 'PENYIHIR: CERMIN PRISMA TERPASANG!',
+      OBELISK_SEAL: 'PENYIHIR: BANGKITLAH TEMBOK OBELISK!',
+      GRAVITY_WELL: 'PENYIHIR: PUSARAN GRAVITASI AKTIF!',
+      BLOOD_CORONATION: 'PENYIHIR: PENGORBANAN BERBUAH KUASA!',
+      SOLAR_FLARE: 'PENYIHIR: CAHAYA SURYA MEMBERSIHKAN PAPAN!',
+      SOUL_BURN: 'PENYIHIR: PENGORBANAN YANG TERHITUNG.'
     })
   }),
   archmage: Object.freeze({
     id: 'archmage',
-    label: 'ARCHMAGE',
-    desc: 'RUTHLESS • SOUL TETHER & BATTERY MASTER',
+    label: 'MAHASIHIR',
+    desc: 'KEJAM • AHLI PIN & KOMBO RITUAL',
     maxDepth: 4,
     timeBudgetMs: 1150,
     manaValue: 26,
@@ -149,11 +165,19 @@ export const AI_PROFILES = Object.freeze({
     allowSoulBurn: true,
     surgeThreshold: 10,
     quips: Object.freeze({
-      RAILGUN: 'ARCHMAGE: ALIGNMENT COMPLETE — OBLITERATE!',
-      VOID_COLLAPSE: 'ARCHMAGE: THE TRIANGLE CLAIMS ITS TOLL!',
-      CHAIN_LIGHT: 'ARCHMAGE: BOUND IN ARCANIC ICE!',
-      PHASE_SHIFT: 'ARCHMAGE: UNTOUCHABLE BY MORTAL STEEL!',
-      SOUL_BURN: 'ARCHMAGE: FLESH TO MANA. CHECKMATE NEARS.'
+      RAILGUN: 'MAHASIHIR: FORMASI SEMPURNA — HANCURKAN!',
+      VOID_COLLAPSE: 'MAHASIHIR: SEGITIGA MENELAN MANGSANYA!',
+      CHAIN_LIGHT: 'MAHASIHIR: TERBELENGGU ES ABADI!',
+      PHASE_SHIFT: 'MAHASIHIR: TAK TERSENTUH BESI FANA!',
+      SIPHON_LANCE: 'MAHASIHIR: KUKURAS SELURUH ENERGI-MU!',
+      SHADOW_STEP: 'MAHASIHIR: BAYANGAN TAK PERNAH TERKEJAR.',
+      QUANTUM_SWAP: 'MAHASIHIR: RUANG TUNDUK PADA KEHENDAKKU!',
+      PRISM_PARRY: 'MAHASIHIR: COBA SAJA TEMBAK SEKARANG.',
+      OBELISK_SEAL: 'MAHASIHIR: TERKURUNG DALAM LABIRIN BATU!',
+      GRAVITY_WELL: 'MAHASIHIR: TAK ADA YANG LOLOS DARI PUSARAN!',
+      BLOOD_CORONATION: 'MAHASIHIR: DARAH PION MELAHIRKAN KSATRIA!',
+      SOLAR_FLARE: 'MAHASIHIR: MURKA SURYA MENGHAPUS PERTAHANANMU!',
+      SOUL_BURN: 'MAHASIHIR: RAGA JADI MANA. SKAKMAT MENDEKAT.'
     })
   })
 });
@@ -205,6 +229,12 @@ function estimateRitualPotential(state, ritual) {
     }
     return best;
   }
+
+  if (ritual.type === 'BLOOD_CORONATION') return 210; // Evolve pawn -> B/N + 3x3 Frost!
+  if (ritual.type === 'GRAVITY_WELL') return 260;
+  if (ritual.type === 'SOLAR_FLARE') return 240;
+  if (ritual.type === 'OBELISK_SEAL') return 145;
+  if (ritual.type === 'PRISM_PARRY') return 125;
 
   return 0;
 }
@@ -317,7 +347,7 @@ export function evaluateState(state, perspectiveColor = state.turn, profileInput
     score += sign * Math.round(rScore * profile.ritualWeight);
   }
 
-  // 4b. Passive Auras: AEGIS_WALL & SOUL_TETHER
+  // 4b. Passive Auras: AEGIS_WALL, SOUL_TETHER, BASTION_LINK, ECLIPSE_CROSS
   for (let i = 0; i < auras.length; i++) {
     const aura = auras[i];
 
@@ -326,6 +356,12 @@ export function evaluateState(state, perspectiveColor = state.turn, profileInput
       const enemyThreat = aura.color === perspectiveColor ? oppHasActiveRitual : myHasActiveRitual;
       const wallVal = 50 + aura.squares.length * 16 + (enemyThreat ? 95 : 0);
       score += sign * Math.round(wallVal * profile.aegisWeight);
+    } else if (aura.type === 'BASTION_LINK') {
+      const sign = aura.color === perspectiveColor ? 1 : -1;
+      score += sign * 48;
+    } else if (aura.type === 'ECLIPSE_CROSS') {
+      const sign = aura.color === perspectiveColor ? 1 : -1;
+      score += sign * 38;
     } else if (aura.type === 'SOUL_TETHER') {
       // Pinned piece loses ritual participation & yields 0 Mana when captured!
       // Therefore, opponent's SOUL_TETHER is GOOD for perspectiveColor, own SOUL_TETHER is BAD.

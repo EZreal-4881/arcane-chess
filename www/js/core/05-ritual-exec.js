@@ -14,6 +14,13 @@ import {
   scanBoardRituals,
   traceRailgunBeam
 } from './04-ritual-detect.js';
+import {
+  applyPassiveAuraHooksOnMove,
+  checkPrismParryCounter,
+  executeMajorRitualV2,
+  executeTacticalSurgeV2,
+  tickPrismMirrors
+} from './07-spells-v2.js';
 
 function getStatusTurns(val) {
   if (!val) return 0;
@@ -145,6 +152,9 @@ export function tickStatuses(state, endedTurnColor) {
       else blocked[key] = nextTurns;
     }
   }
+
+  // 4. Decay enemy PRISM_PARRY mirrors that survived 1 full enemy turn
+  tickPrismMirrors(state, endedTurnColor);
 
   return state;
 }
@@ -309,6 +319,9 @@ export function processChessMoveTurn(prevState, moveInput) {
   // 2. Tick statuses for completed turn
   tickStatuses(next, actingColor);
 
+  // 2b. Passive v2 Aura triggers (BASTION_LINK & ECLIPSE_CROSS)
+  const passiveFx = applyPassiveAuraHooksOnMove(prevState, next, resolvedMove);
+
   // 3. Sanctuary Pulse bonus on castling (0 Mana)
   let sanctuaryPushed = [];
   if (resolvedMove.castle) {
@@ -333,7 +346,8 @@ export function processChessMoveTurn(prevState, moveInput) {
     tetherBlockedMana,
     sanctuaryPushed,
     disruptedRituals,
-    surges: next.rituals.pendingSurges
+    surges: next.rituals.pendingSurges,
+    ...passiveFx
   };
 
   return next;
@@ -373,6 +387,8 @@ export function executeMajorRitual(state, ritualId, options = {}) {
   let blockedBy = null;
   let blockedSq = -1;
   let notation = '';
+  let historyTo = ritual.casterSquares[0];
+  let extraEffect = {};
 
   if (ritual.type === 'RAILGUN') {
     const rays = ritual.rays || [];
@@ -396,35 +412,48 @@ export function executeMajorRitual(state, ritualId, options = {}) {
       aegisSqs
     );
 
-    // Must have at least 1 valid destroyable enemy target (blocked by Aegis/King -> cannot destroy)
     if (!freshRay.hasEnemyTarget || freshRay.victims.length === 0) return state;
 
-    beamSquares = freshRay.beamSquares;
-    blockedBy = freshRay.blockedBy;
-    blockedSq = freshRay.blockedSq;
+    // Check PRISM_PARRY 180° Mirror Reflection!
+    const reflected = checkPrismParryCounter(
+      state, next, actingColor, 'RAILGUN', freshRay.beamSquares, -1, ritual, harvestMana, aegisSqs
+    );
+    if (reflected) {
+      beamSquares = reflected.beamSquares;
+      for (let i = 0; i < reflected.destroyed.length; i++) destroyed.push(reflected.destroyed[i]);
+      blockedBy = 'PRISM_PARRY';
+      blockedSq = reflected.mirrorSq;
+      notation = reflected.notation;
+      historyTo = reflected.mirrorSq;
+      extraEffect = { reflected: true, mirrorSq: reflected.mirrorSq, reflectTargetSq: reflected.reflectTargetSq };
+    } else {
+      beamSquares = freshRay.beamSquares;
+      blockedBy = freshRay.blockedBy;
+      blockedSq = freshRay.blockedSq;
 
-    for (let i = 0; i < freshRay.victims.length; i++) {
-      const v = freshRay.victims[i];
-      const livePiece = next.board[v.sq];
-      if (!livePiece) continue;
-      // Double guard: Sovereign Ward + Aegis Wall immunity
-      if (livePiece.type === 'k' || aegisSqs.has(v.sq)) continue;
+      for (let i = 0; i < freshRay.victims.length; i++) {
+        const v = freshRay.victims[i];
+        const livePiece = next.board[v.sq];
+        if (!livePiece) continue;
+        if (livePiece.type === 'k' || aegisSqs.has(v.sq)) continue;
 
-      next.board[v.sq] = null;
-      if (next.statuses?.frozen) delete next.statuses.frozen[livePiece.id];
-      if (next.statuses?.phased) delete next.statuses.phased[livePiece.id];
+        next.board[v.sq] = null;
+        if (next.statuses?.frozen) delete next.statuses.frozen[livePiece.id];
+        if (next.statuses?.phased) delete next.statuses.phased[livePiece.id];
 
-      const manaGained = harvestMana(next, livePiece, { prevState: state });
-      destroyed.push({
-        sq: v.sq,
-        piece: livePiece,
-        role: v.role,
-        manaHarvested: manaGained
-      });
+        const manaGained = harvestMana(next, livePiece, { prevState: state });
+        destroyed.push({
+          sq: v.sq,
+          piece: livePiece,
+          role: v.role,
+          manaHarvested: manaGained
+        });
+      }
+
+      if (destroyed.length === 0) return state;
+      historyTo = destroyed[0].sq;
+      notation = `RAILGUN→${destroyed.map((d) => sqToAlgebraic(d.sq)).join(',')}`;
     }
-
-    if (destroyed.length === 0) return state;
-    notation = `RAILGUN→${destroyed.map((d) => sqToAlgebraic(d.sq)).join(',')}`;
   } else if (ritual.type === 'VOID_COLLAPSE') {
     const validTargets = ritual.targetSquares || [];
     const chosenSq =
@@ -436,28 +465,44 @@ export function executeMajorRitual(state, ritualId, options = {}) {
 
     const victim = next.board[chosenSq];
     if (!victim || victim.color === actingColor) return state;
-    // Double guard: Sovereign Ward + Aegis Wall immunity
     if (victim.type === 'k' || aegisSqs.has(chosenSq)) return state;
 
-    next.board[chosenSq] = null;
-    if (next.statuses?.frozen) delete next.statuses.frozen[victim.id];
-    if (next.statuses?.phased) delete next.statuses.phased[victim.id];
-
-    const manaGained = harvestMana(next, victim, { prevState: state });
-    destroyed.push({
-      sq: chosenSq,
-      piece: victim,
-      role: 'VOID_VICTIM',
-      manaHarvested: manaGained
-    });
-
-    // Freeze/seal target square for 2 turns (added AFTER tickStatuses!)
-    next.statuses.blockedTiles[chosenSq] = 2;
-    blockedTilesAdded = [chosenSq];
     triangleSquares = ritual.casterSquares.slice();
-    notation = `VOID@${sqToAlgebraic(chosenSq)}`;
+    const reflected = checkPrismParryCounter(
+      state, next, actingColor, 'VOID_COLLAPSE', [], chosenSq, ritual, harvestMana, aegisSqs
+    );
+    if (reflected) {
+      blockedBy = 'PRISM_PARRY';
+      blockedSq = reflected.mirrorSq;
+      historyTo = chosenSq;
+      notation = reflected.notation;
+      extraEffect = { reflected: true, mirrorSq: reflected.mirrorSq, targetSq: chosenSq };
+    } else {
+      next.board[chosenSq] = null;
+      if (next.statuses?.frozen) delete next.statuses.frozen[victim.id];
+      if (next.statuses?.phased) delete next.statuses.phased[victim.id];
+
+      const manaGained = harvestMana(next, victim, { prevState: state });
+      destroyed.push({
+        sq: chosenSq,
+        piece: victim,
+        role: 'VOID_VICTIM',
+        manaHarvested: manaGained
+      });
+
+      next.statuses.blockedTiles[chosenSq] = 2;
+      blockedTilesAdded = [chosenSq];
+      historyTo = chosenSq;
+      notation = `VOID@${sqToAlgebraic(chosenSq)}`;
+    }
   } else {
-    return state;
+    const v2 = executeMajorRitualV2(state, next, ritual, options, aegisSqs, harvestMana);
+    if (!v2) return state;
+    for (let i = 0; i < v2.destroyed.length; i++) destroyed.push(v2.destroyed[i]);
+    blockedTilesAdded = v2.blockedTilesAdded;
+    historyTo = v2.historyTo;
+    notation = v2.notation;
+    extraEffect = v2.extra || {};
   }
 
   // Legal check guard: casting a Major Ritual may not leave own King in check
@@ -479,10 +524,10 @@ export function executeMajorRitual(state, ritualId, options = {}) {
     turnNumber: state.turnNumber,
     color: actingColor,
     from: ritual.casterSquares[0],
-    to: destroyed[0].sq,
+    to: historyTo,
     pieceType: ritual.type,
-    capturedType: destroyed[0].piece.type,
-    capturedId: destroyed[0].piece.id,
+    capturedType: destroyed[0]?.piece?.type || null,
+    capturedId: destroyed[0]?.piece?.id || null,
     promotion: null,
     castle: null,
     isEnPassant: false,
@@ -503,7 +548,8 @@ export function executeMajorRitual(state, ritualId, options = {}) {
     destroyed,
     blockedTilesAdded,
     blockedBy,
-    blockedSq
+    blockedSq,
+    ...extraEffect
   };
 
   return next;
@@ -529,6 +575,7 @@ export function executeTacticalSurge(state, surgeIdOrType, options = {}) {
 
   let targetSq = -1;
   let targetPiece = null;
+  let extraSurge = {};
 
   if (surge.type === 'CHAIN_LIGHT') {
     const targets = surge.targetSquares || [];
@@ -552,10 +599,14 @@ export function executeTacticalSurge(state, surgeIdOrType, options = {}) {
     targetSq = surge.sourceSq;
     targetPiece = sourcePiece;
   } else {
-    return state;
+    const resV2 = executeTacticalSurgeV2(state, next, surge, options);
+    if (!resV2) return state;
+    targetSq = resV2.targetSq;
+    targetPiece = resV2.targetPiece;
+    extraSurge = resV2.extra || {};
   }
 
-  // Recompute game status (freezing an attacker/defender may affect check/mate)
+  // Recompute game status (freezing/moving/swapping may affect check/mate)
   next.status = getGameStatus(next);
   next.winner = next.status === 'CHECKMATE' ? casterColor : null;
 
@@ -571,7 +622,8 @@ export function executeTacticalSurge(state, surgeIdOrType, options = {}) {
     targetSq,
     targetPiece,
     forkedSquares: surge.forkedSquares ? surge.forkedSquares.slice() : [],
-    discoveredHits: surge.discoveredHits ? surge.discoveredHits.slice() : []
+    discoveredHits: surge.discoveredHits ? surge.discoveredHits.slice() : [],
+    ...extraSurge
   };
 
   return next;

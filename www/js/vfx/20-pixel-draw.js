@@ -324,3 +324,60 @@ export function drawPixelText(ctx, text, x, y, color = '#ffffff', outlineColor =
     cx += 4;
   }
 }
+
+/**
+ * Super-Move Dramatic Dimming Veil: darkens the board during Major Ritual / Surge
+ * climax so additive spells pop like a 16-bit JRPG super attack (1 fillRect!).
+ */
+export function drawSuperVeil(ctx, alpha = 0.45) {
+  if (alpha <= 0.01) return;
+  ctx.save();
+  ctx.fillStyle = `rgba(6, 4, 14, ${Math.min(0.75, alpha).toFixed(2)})`;
+  ctx.fillRect(GRID.OFFSET_X, GRID.OFFSET_Y, GRID.BOARD_SIZE * GRID.TILE_SIZE, GRID.BOARD_SIZE * GRID.TILE_SIZE);
+  ctx.restore();
+}
+
+/**
+ * Anime-style converging energy charge rays around (cx, cy).
+ */
+export function drawChargeRays(ctx, cx, cy, count = 8, innerR = 4, outerR = 24, rot = 0, color = '#7dd3fc') {
+  for (let i = 0; i < count; i++) {
+    const a = rot + (i / count) * Math.PI * 2;
+    const x0 = Math.round(cx + Math.cos(a) * innerR);
+    const y0 = Math.round(cy + Math.sin(a) * innerR);
+    const x1 = Math.round(cx + Math.cos(a) * outerR);
+    const y1 = Math.round(cy + Math.sin(a) * outerR);
+    drawPixelLine(ctx, x0, y0, x1, y1, color, 1);
+  }
+}
+
+/**
+ * Orbiting 3x3 pixel diamond sigil glyphs circling a caster or target!
+ */
+export function drawOrbitGlyphs(ctx, cx, cy, r, count = 4, angle = 0, color = '#fde047') {
+  ctx.fillStyle = color;
+  for (let i = 0; i < count; i++) {
+    const a = angle + (i / count) * Math.PI * 2;
+    const gx = Math.round(cx + Math.cos(a) * r);
+    const gy = Math.round(cy + Math.sin(a) * r);
+    ctx.fillRect(gx, gy - 1, 1, 3);
+    ctx.fillRect(gx - 1, gy, 3, 1);
+  }
+}
+
+/**
+ * Crisp 4-point star flare (classic 16-bit anime glint!).
+ */
+export function drawStarFlare(ctx, cx, cy, armLen = 9, color = '#ffffff', coreColor = '#fde047') {
+  const x = Math.round(cx) | 0;
+  const y = Math.round(cy) | 0;
+  const len = Math.max(2, Math.round(armLen));
+  ctx.fillStyle = coreColor;
+  ctx.fillRect(x - len, y, len * 2 + 1, 1);
+  ctx.fillRect(x, y - len, 1, len * 2 + 1);
+  ctx.fillStyle = color;
+  const half = Math.max(1, len >> 1);
+  ctx.fillRect(x - half, y, half * 2 + 1, 1);
+  ctx.fillRect(x, y - half, 1, half * 2 + 1);
+  ctx.fillRect(x - 1, y - 1, 3, 3);
+}

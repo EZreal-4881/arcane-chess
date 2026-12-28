@@ -21,12 +21,25 @@ export const PIECE_MANA_VALUE = Object.freeze({
 });
 
 export const RITUAL_DEFS = Object.freeze({
-  AEGIS_WALL:    { kind: 'AURA',  cost: 0, label: 'Aegis Wall' },
-  SOUL_TETHER:   { kind: 'AURA',  cost: 0, label: 'Soul Tether' },
-  CHAIN_LIGHT:   { kind: 'SURGE', cost: 3, label: 'Chain Lightning' },
-  PHASE_SHIFT:   { kind: 'SURGE', cost: 2, label: 'Phase Shift' },
-  RAILGUN:       { kind: 'MAJOR', cost: 4, label: 'Piercing Railgun' },
-  VOID_COLLAPSE: { kind: 'MAJOR', cost: 6, label: 'Void Collapse' }
+  // Aura Pasif (0 Mana)
+  AEGIS_WALL:       { kind: 'AURA',  cost: 0, label: 'Perisai Aegis' },
+  SOUL_TETHER:      { kind: 'AURA',  cost: 0, label: 'Rantai Jiwa' },
+  BASTION_LINK:     { kind: 'AURA',  cost: 0, label: 'Rantai Benteng' },
+  ECLIPSE_CROSS:    { kind: 'AURA',  cost: 0, label: 'Salib Gerhana' },
+  // Sihir Reaksi / Surge (setelah langkah catur)
+  PHASE_SHIFT:      { kind: 'SURGE', cost: 2, label: 'Wujud Hantu' },
+  SIPHON_LANCE:     { kind: 'SURGE', cost: 2, label: 'Tombak Sedot' },
+  CHAIN_LIGHT:      { kind: 'SURGE', cost: 3, label: 'Petir Berantai' },
+  SHADOW_STEP:      { kind: 'SURGE', cost: 3, label: 'Langkah Bayangan' },
+  QUANTUM_SWAP:     { kind: 'SURGE', cost: 4, label: 'Tukar Cermin' },
+  // Ritual Besar (Siap setelah 1 giliran)
+  PRISM_PARRY:      { kind: 'MAJOR', cost: 3, label: 'Cermin Pantul' },
+  RAILGUN:          { kind: 'MAJOR', cost: 4, label: 'Meriam Laser' },
+  OBELISK_SEAL:     { kind: 'MAJOR', cost: 4, label: 'Tembok Obelisk' },
+  GRAVITY_WELL:     { kind: 'MAJOR', cost: 5, label: 'Pusaran Gravitasi' },
+  BLOOD_CORONATION: { kind: 'MAJOR', cost: 5, label: 'Penobatan Darah' },
+  VOID_COLLAPSE:    { kind: 'MAJOR', cost: 6, label: 'Lubang Hitam' },
+  SOLAR_FLARE:      { kind: 'MAJOR', cost: 6, label: 'Suar Surya' }
 });
 
 export const PALETTE = Object.freeze({

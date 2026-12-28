@@ -2,6 +2,57 @@
 
 #stage-wrap {
   position: relative;
+  z-index: 1;
+}
+
+.hud-brand-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.guardian-portrait {
+  display: block;
+  flex-shrink: 0;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  background: #0d0a1a;
+  border: 2px solid #d4a64a;
+  box-shadow: 0 0 0 1px #0b0812;
+}
+
+.guardian-portrait.portrait-w {
+  border-color: #5eead4;
+}
+
+.guardian-portrait.portrait-b {
+  border-color: #f43f5e;
+}
+
+.guardian-portrait.portrait-sm {
+  width: 20px;
+  height: 24px;
+}
+
+.guardian-portrait.portrait-dock {
+  width: 26px;
+  height: 31px;
+}
+
+.dock-shell {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+}
+
+.dock-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .hud-top-actions {
@@ -414,32 +465,110 @@
   100% { border-color: #ffe066; }
 }
 
-/* One-Handed Arcane Action Dock (between board and bottom bar) */
-#arcane-dock {
+/* One-Handed Arcane Action Dock (between board and bottom bar) + Player 2 Top Dock (2P Mode) */
+#arcane-dock,
+#arcane-dock-p2 {
+  position: relative;
+  z-index: 2;
   width: 100%;
   max-width: 480px;
   display: flex;
   flex-direction: column;
   gap: 5px;
   padding: 6px 8px;
-  margin-bottom: 4px;
-  background: #141024;
+  background: rgba(20, 16, 36, 0.90);
   border: 2px solid #3a315c;
+  box-shadow: inset 0 1px 0 #4f437a, inset 0 -2px 0 #0b0812, 0 0 0 2px #0b0812;
+  flex-shrink: 0;
+  transition: opacity 120ms linear, border-color 120ms linear;
 }
 
-#arcane-dock.mode-surge {
+#arcane-dock {
+  margin-bottom: 4px;
+}
+
+#arcane-dock-p2 {
+  display: none;
+  margin-top: 4px;
+  padding: 5px 8px;
+  gap: 4px;
+}
+
+#app.is-2p-dual #arcane-dock-p2 {
+  display: flex;
+}
+
+#arcane-dock-p2.is-rotated-180,
+.hud-modal-box.is-rotated-180 {
+  transform: rotate(180deg);
+}
+
+#arcane-dock.is-owner-turn.owner-w,
+#arcane-dock-p2.is-owner-turn.owner-w {
+  border-color: #5eead4;
+  box-shadow: inset 0 0 0 1px rgba(94, 234, 212, 0.25);
+}
+
+#arcane-dock.is-owner-turn.owner-b,
+#arcane-dock-p2.is-owner-turn.owner-b {
+  border-color: #f43f5e;
+  box-shadow: inset 0 0 0 1px rgba(244, 63, 94, 0.25);
+}
+
+#arcane-dock.is-waiting,
+#arcane-dock-p2.is-waiting {
+  opacity: 0.56;
+  border-color: #2b2447;
+}
+
+#arcane-dock.mode-surge,
+#arcane-dock-p2.mode-surge {
   border-color: #38bdf8;
   background: #0d1d30;
 }
 
-#arcane-dock.mode-ritual {
+#arcane-dock.mode-ritual,
+#arcane-dock-p2.mode-ritual {
   border-color: #f2c94c;
   background: #1f1712;
 }
 
-#arcane-dock.mode-burn {
+#arcane-dock.mode-burn,
+#arcane-dock-p2.mode-burn {
   border-color: #c084fc;
   background: #1d102b;
+}
+
+.p2-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 9px;
+  letter-spacing: 0.7px;
+}
+
+.p2-status-tag {
+  color: #a89ec9;
+  font-size: 9px;
+  letter-spacing: 0.6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.p2-status-tag.is-active {
+  color: #ffe066;
+  font-weight: bold;
+}
+
+#arcane-dock-p2 .dock-row .pixel-btn {
+  padding: 5px 6px;
+  font-size: 9px;
+}
+
+#arcane-dock-p2 .dock-info {
+  font-size: 9px;
 }
 
 .dock-row {

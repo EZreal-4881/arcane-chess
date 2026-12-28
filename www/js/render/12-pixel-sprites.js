@@ -127,6 +127,7 @@ const PIECE_PATTERNS = {
 
 const spriteCache = {};
 const pixelDataCache = {};
+const accentPixelCache = {};
 
 function buildPieceCanvas(type, color) {
   const pattern = PIECE_PATTERNS[type];
@@ -140,6 +141,7 @@ function buildPieceCanvas(type, color) {
   sctx.imageSmoothingEnabled = false;
 
   const pixels = [];
+  const accents = [];
 
   // Pass 1: Auto-outline gelap (4 arah)
   sctx.fillStyle = PALETTE.outline;
@@ -155,7 +157,7 @@ function buildPieceCanvas(type, color) {
     }
   }
 
-  // Pass 2: Isi warna sprite + simpan daftar piksel untuk efek pecah Blood Harvest
+  // Pass 2: Isi warna sprite + simpan daftar piksel untuk efek pecah Blood Harvest & Living Accent Gems
   for (let y = 0; y < GRID.SPRITE_H; y++) {
     for (let x = 0; x < GRID.SPRITE_W; x++) {
       const ch = pattern[y][x];
@@ -164,10 +166,16 @@ function buildPieceCanvas(type, color) {
       sctx.fillStyle = hex;
       sctx.fillRect(x, y, 1, 1);
       pixels.push({ x, y, color: hex });
+      if (ch === '4') {
+        accents.push({ x, y });
+      }
     }
   }
 
   pixelDataCache[`${color}_${type}`] = pixels;
+  if (!accentPixelCache[type]) {
+    accentPixelCache[type] = accents;
+  }
   return c;
 }
 
@@ -183,27 +191,35 @@ export function getPiecePixels(type, color) {
   return pixelDataCache[`${color}_${type}`] || [];
 }
 
+export function getPieceAccentPixels(type) {
+  return accentPixelCache[type] || [];
+}
+
 export function getSpriteCanvas(type, color) {
   return spriteCache[`${color}_${type}`] || null;
 }
 
-export function drawPiece(ctx, piece, tileX, tileY, offsetY = 0, liftPx = 0, alpha = 1) {
+export function drawPiece(ctx, piece, tileX, tileY, offsetY = 0, liftPx = 0, alpha = 1, opts = null) {
   const key = `${piece.color}_${piece.type}`;
   const sprite = spriteCache[key];
   if (!sprite) return;
 
   const lift = Math.max(0, Math.round(liftPx));
-  const drawX = Math.round(tileX + (GRID.TILE_SIZE - GRID.SPRITE_W) / 2);
-  const drawY = Math.round(tileY + 3 + offsetY - lift);
+  const shakeX = opts && opts.shakeX ? Math.round(opts.shakeX) : 0;
+  const squash = opts && opts.squash ? 1 : 0;
+  const drawX = Math.round(tileX + (GRID.TILE_SIZE - GRID.SPRITE_W) / 2) + shakeX;
+  const drawY = Math.round(tileY + 3 + offsetY - lift + squash);
 
-  // Bayangan bawah bidak mengecil saat bidak terangkat (seleksi / lompat)
-  const shrink = lift > 0 ? Math.min(4, Math.ceil(lift * 0.75)) : 0;
-  const shadowW = Math.max(6, 12 - shrink);
-  const shadowX = Math.round(drawX + 2 + shrink * 0.5);
+  // Bayangan bawah bidak mengecil saat bidak terangkat, melebar saat micro-squash mendarat
+  const shrink = lift > 0 ? Math.min(4, Math.ceil(lift * 0.65)) : 0;
+  const shadowW = Math.max(6, 12 - shrink + squash * 2);
+  const shadowX = Math.round(drawX - shakeX + 2 + shrink * 0.5 - squash);
   const shadowH = lift >= 3 ? 2 : 3;
 
-  ctx.fillStyle = lift > 0 ? 'rgba(6, 4, 14, 0.38)' : PALETTE.shadow;
-  ctx.fillRect(shadowX, Math.round(tileY + 19), shadowW, shadowH);
+  if (!opts || !opts.noShadow) {
+    ctx.fillStyle = lift > 0 ? 'rgba(6, 4, 14, 0.36)' : PALETTE.shadow;
+    ctx.fillRect(shadowX, Math.round(tileY + 19), shadowW, shadowH);
+  }
 
   if (alpha < 1) {
     ctx.save();
@@ -212,5 +228,25 @@ export function drawPiece(ctx, piece, tileX, tileY, offsetY = 0, liftPx = 0, alp
     ctx.restore();
   } else {
     ctx.drawImage(sprite, drawX, drawY);
+  }
+
+  // Living Accent Gem Glint / Ritual Resonance channel '4' overlay
+  if (opts && opts.glintColor) {
+    const accents = accentPixelCache[piece.type];
+    if (accents && accents.length > 0) {
+      const prevAlpha = ctx.globalAlpha;
+      if (opts.glintAlpha != null && opts.glintAlpha < 1) {
+        ctx.globalAlpha = opts.glintAlpha;
+      }
+      ctx.fillStyle = opts.glintColor;
+      const sweepY = typeof opts.glintBandY === 'number' ? opts.glintBandY : -1;
+      for (let i = 0; i < accents.length; i++) {
+        const ax = accents[i].x;
+        const ay = accents[i].y;
+        if (sweepY >= 0 && Math.abs(ay - sweepY) > 2) continue;
+        ctx.fillRect(drawX + ax, drawY + ay, 1, 1);
+      }
+      ctx.globalAlpha = prevAlpha;
+    }
   }
 }

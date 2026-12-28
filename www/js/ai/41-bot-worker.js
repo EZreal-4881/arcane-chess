@@ -69,6 +69,20 @@ export function generateCandidateActions(state, profile, includeSoulBurn = true)
           estDamage
         });
       }
+    } else if (
+      r.type === 'PRISM_PARRY' ||
+      r.type === 'OBELISK_SEAL' ||
+      r.type === 'GRAVITY_WELL' ||
+      r.type === 'BLOOD_CORONATION' ||
+      r.type === 'SOLAR_FLARE'
+    ) {
+      actions.push({
+        kind: 'MAJOR_RITUAL',
+        ritualId: r.id,
+        spellType: r.type,
+        targetSq: r.targetSquares?.[0] ?? -1,
+        estDamage: r.type === 'BLOOD_CORONATION' || r.type === 'GRAVITY_WELL' ? 240 : 180
+      });
     }
   }
 
@@ -160,6 +174,36 @@ function resolveBestSurge(afterMoveState, moverColor, profile) {
           spellType: 'PHASE_SHIFT',
           targetSq: s.sourceSq
         };
+      }
+    } else if (s.type === 'SIPHON_LANCE' || s.type === 'QUANTUM_SWAP') {
+      const candidate = executeTacticalSurge(afterMoveState, s.id);
+      if (candidate === afterMoveState) continue;
+      const bonus = s.type === 'SIPHON_LANCE' ? 85 : 35;
+      const ev = evaluateState(candidate, moverColor, profile) + bonus;
+      if (ev > bestEval + profile.surgeThreshold) {
+        bestEval = ev;
+        bestState = candidate;
+        bestSurgeAction = {
+          surgeId: s.id,
+          spellType: s.type,
+          targetSq: s.targetSquares?.[0] ?? s.sourceSq
+        };
+      }
+    } else if (s.type === 'SHADOW_STEP') {
+      const targets = s.targetSquares || [];
+      for (let t = 0; t < targets.length; t++) {
+        const candidate = executeTacticalSurge(afterMoveState, s.id, { targetSq: targets[t] });
+        if (candidate === afterMoveState) continue;
+        const ev = evaluateState(candidate, moverColor, profile) + 45;
+        if (ev > bestEval + profile.surgeThreshold) {
+          bestEval = ev;
+          bestState = candidate;
+          bestSurgeAction = {
+            surgeId: s.id,
+            spellType: 'SHADOW_STEP',
+            targetSq: targets[t]
+          };
+        }
       }
     }
   }

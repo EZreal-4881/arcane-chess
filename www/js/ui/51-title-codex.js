@@ -39,8 +39,8 @@ function makePuzzleBoard(placements, mana, turn = 'w') {
 export const QUICK_PUZZLES = [
   {
     id: 'railgun_pierce',
-    title: '1. PIERCING RAILGUN',
-    goal: 'FIRE ARMED RAILGUN (4M) TO SHATTER e5 + e7!',
+    title: '1. TEMBAKAN MERIAM LASER',
+    goal: 'TEMBAK MERIAM LASER (4M) HANCURKAN e5 + e7!',
     checkSolved(evName, ev) {
       return evName === 'SPELL_CAST' && ev?.spellType === 'RAILGUN' && ev?.color === 'w';
     },
@@ -61,8 +61,8 @@ export const QUICK_PUZZLES = [
   },
   {
     id: 'soul_tether',
-    title: '2. SOUL TETHER DENIAL',
-    goal: 'CAPTURE PINNED QUEEN ON e5 FOR 0 MANA DENIAL!',
+    title: '2. RANTAI JIWA (0 MANA)',
+    goal: 'MAKAN MENTERI TERKUNCI DI e5 AGAR LAWAN DAPAT 0 MANA!',
     checkSolved(evName, ev) {
       return evName === 'PIECE_CAPTURED' && ev?.piece?.type === 'q' && Boolean(ev?.tetherBlockedMana);
     },
@@ -79,8 +79,8 @@ export const QUICK_PUZZLES = [
   },
   {
     id: 'fork_surge',
-    title: '3. ROYAL FORK SURGE',
-    goal: 'FORK WITH Nb5→c7, THEN CAST CHAIN LIGHTNING (3M)!',
+    title: '3. GARPU PETIR BERANTAI',
+    goal: 'LOMPAT KUDA b5→c7, LALU PAKAI PETIR BERANTAI (3M)!',
     checkSolved(evName, ev) {
       return evName === 'SPELL_CAST' && ev?.spellType === 'CHAIN_LIGHT' && ev?.color === 'w';
     },
@@ -172,84 +172,214 @@ function drawCodexDiagram(canvas, kind) {
   } else if (kind === 'PHASE_SHIFT') {
     ctx.fillStyle = '#fde047';
     ctx.fillRect(17, 6, 2, 36);
-    dot(1, 3, '#5eead4', 6); // Slider
-    dot(2, 2, '#e879f9', 6); // Phased mover
-    dot(1, 0, '#ff4d79', 6); // Discovered target
+    dot(1, 3, '#5eead4', 6);
+    dot(2, 2, '#e879f9', 6);
+    dot(1, 0, '#ff4d79', 6);
+  } else if (kind === 'BASTION_LINK') {
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(8, 29, 32, 3);
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(8, 30, 32, 1);
+    dot(0, 2, '#5eead4', 6);
+    dot(3, 2, '#5eead4', 6);
+  } else if (kind === 'ECLIPSE_CROSS') {
+    ctx.fillStyle = '#c084fc';
+    for (let i = 0; i < 36; i += 2) {
+      ctx.fillRect(6 + i, 42 - i, 2, 2);
+      ctx.fillRect(42 - i, 42 - i, 2, 2);
+    }
+    dot(0, 3, '#5eead4', 5);
+    dot(3, 3, '#5eead4', 5);
+    dot(1, 1, '#e879f9', 6);
+  } else if (kind === 'SIPHON_LANCE') {
+    ctx.fillStyle = '#ff4d79';
+    ctx.fillRect(17, 4, 2, 40);
+    dot(1, 3, '#5eead4', 6);
+    dot(1, 1, '#fde047', 6);
+    dot(1, 0, '#ff4d79', 6);
+  } else if (kind === 'SHADOW_STEP') {
+    ctx.fillStyle = '#a855f7';
+    ctx.fillRect(18, 17, 14, 2);
+    dot(1, 1, '#c084fc', 5);
+    dot(2, 1, '#5eead4', 6);
+  } else if (kind === 'QUANTUM_SWAP') {
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(23, 2, 2, 44);
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(8, 17, 32, 2);
+    dot(0, 1, '#5eead4', 6);
+    dot(3, 1, '#fde047', 6);
+  } else if (kind === 'PRISM_PARRY') {
+    ctx.fillStyle = '#67e8f9';
+    for (let i = 0; i < 10; i++) ctx.fillRect(19 + i, 22 - i, 2, 2);
+    dot(0, 2, '#5eead4', 5);
+    dot(2, 2, '#5eead4', 5);
+    dot(1, 1, '#ffffff', 6);
+  } else if (kind === 'OBELISK_SEAL') {
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(14, 14, 8, 8);
+    ctx.fillRect(26, 14, 8, 8);
+    dot(0, 1, '#5eead4', 5);
+    dot(3, 1, '#5eead4', 5);
+  } else if (kind === 'GRAVITY_WELL') {
+    ctx.fillStyle = '#818cf8';
+    ctx.fillRect(18, 6, 12, 36);
+    ctx.fillRect(6, 18, 36, 12);
+    dot(1, 0, '#5eead4', 5);
+    dot(0, 1, '#5eead4', 5);
+    dot(3, 1, '#5eead4', 5);
+    dot(1, 1, '#e879f9', 6);
+  } else if (kind === 'BLOOD_CORONATION') {
+    ctx.fillStyle = '#ff4d79';
+    ctx.fillRect(10, 28, 10, 2);
+    ctx.fillRect(28, 28, 10, 2);
+    dot(0, 2, '#ff4d79', 5);
+    dot(2, 2, '#ff4d79', 5);
+    dot(1, 1, '#fde047', 7);
+  } else if (kind === 'SOLAR_FLARE') {
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(6, 6, 36, 2);
+    ctx.fillRect(6, 40, 36, 2);
+    ctx.fillRect(6, 6, 2, 36);
+    ctx.fillRect(40, 6, 2, 36);
+    dot(1, 1, '#fde047', 7);
+    dot(0, 1, '#5eead4', 5);
+    dot(2, 1, '#5eead4', 5);
   }
 }
 
 const CODEX_TABS = [
   {
     id: 'rules',
-    label: 'LAWS & MANA',
+    label: 'ATURAN & MANA',
     items: [
       {
-        title: '3 GOLDEN LAWS',
-        badge: 'CORE',
-        text: 'ZERO RNG (100% deterministic). SOVEREIGN WARD: Kings can never be killed by spells—win by Checkmate! 1-TURN TELEGRAPH: Major Rituals must survive 1 enemy turn armed before casting.'
+        title: '3 ATURAN UTAMA',
+        badge: 'INTI',
+        text: '100% PASTI (tanpa hoki/acak). RAJA KEBAL SIHIR: Raja tidak bisa mati kena sihir, menang tetap harus Skakmat! JEDA 1 GILIRAN: Ritual Besar harus bertahan 1 giliran lawan sebelum bisa ditembakkan.'
       },
       {
-        title: 'BLOOD HARVEST (GAMBIT MANA)',
-        badge: 'CAP 12',
-        text: 'When your piece is captured, YOU gain Mana: Pawn=1, Knight/Bishop=3, Rook=5, Queen=9. Losing material fuels devastating ritual comebacks!'
+        title: 'PANEN MANA (GAMBIT MANA)',
+        badge: 'MAKS 12',
+        text: 'Saat bidakmu dimakan lawan, KAMU justru dapat Mana: Pion=1, Kuda/Gajah=3, Benteng=5, Menteri=9. Semakin terdesak, semakin kuat sihirmu untuk membalikkan keadaan!'
       },
       {
-        title: 'SOUL BURN & RITUAL BREAK',
-        badge: 'TACTIC',
-        text: 'SOUL BURN: Sacrifice an own non-King piece (replaces move) for instant Mana. RITUAL BREAK (+1M): Disrupting an enemy charging/armed Major Ritual grants +1 Mana!'
+        title: 'BAKAR JIWA & PUTUS RITUAL',
+        badge: 'TAKTIK',
+        text: 'BAKAR JIWA: Korbankan 1 bidak sendiri (bukan Raja) untuk langsung dapat Mana. PUTUS RITUAL (+1M): Kalau langkahmu merusak formasi ritual lawan, kamu dapat bonus +1 Mana!'
       },
       {
-        title: 'SANCTUARY PULSE',
+        title: 'GELOMBANG ROKADE',
         badge: '0 MANA',
-        text: 'Castling automatically emits a shockwave pushing all enemies within 2 squares of the King back by 1 empty square.'
+        text: 'Saat melakukan Rokade, otomatis muncul gelombang emas yang mendorong mundur semua bidak musuh di jarak 2 petak dari Raja sebanyak 1 petak.'
       }
     ]
   },
   {
     id: 'major',
-    label: 'MAJOR RITUALS',
+    label: 'RITUAL BESAR',
     items: [
       {
-        title: 'PIERCING RAILGUN',
-        badge: '4M • 1T',
+        title: 'MERIAM LASER (RAILGUN)',
+        badge: '4M • 1 GILIRAN',
         diagram: 'RAILGUN',
-        text: 'Align 2 friendly sliders (R+R, R+Q, B+Q) with a clear path between them. After 1 turn armed, fires a beam destroying the 1st blocker AND 1 non-King enemy behind it. Stops at Aegis Wall or King.'
+        text: 'Sejajarkan 2 bidak geser (Benteng+Benteng, Benteng+Menteri, atau Gajah+Menteri) tanpa halangan. Menembak lurus menghancurkan penghalang pertama + 1 musuh di belakangnya. Berhenti jika kena Perisai Aegis atau Raja.'
       },
       {
-        title: 'VOID COLLAPSE',
-        badge: '6M • 1T',
+        title: 'LUBANG HITAM (VOID)',
+        badge: '6M • 1 GILIRAN',
         diagram: 'VOID_COLLAPSE',
-        text: 'Form an unobstructed triangle with 3 non-pawn pieces trapping ≥1 non-King enemy inside. After 1 turn armed, destroys 1 target and seals that tile (blockedTiles) for 2 turns.'
+        text: 'Bentuk segitiga terbuka dari 3 bidak (bukan pion) yang mengurung musuh di dalamnya. Menghancurkan 1 musuh lalu menyegel petak itu selama 2 giliran.'
+      },
+      {
+        title: 'CERMIN PANTUL',
+        badge: '3M • 1 GILIRAN',
+        diagram: 'PRISM_PARRY',
+        text: 'Bentuk huruf V diagonal (minimal 1 Gajah) mengapit 1 petak kosong. Memasang cermin 1 giliran yang memantulkan Meriam Laser lawan 180° balik ke penembaknya atau menggagalkan Lubang Hitam!'
+      },
+      {
+        title: 'TEMBOK OBELISK',
+        badge: '4M • 1 GILIRAN',
+        diagram: 'OBELISK_SEAL',
+        text: '2 bidak sejajar lurus (bukan 2 Benteng) mengapit tepat 2 petak kosong. Membangkitkan 2 pilar batu selama 3 giliran yang menghalangi bidak geser & Laser (Kuda tetap bisa melompat!).'
+      },
+      {
+        title: 'PUSARAN GRAVITASI',
+        badge: '5M • 1 GILIRAN',
+        diagram: 'GRAVITY_WELL',
+        text: '3 bidak berjarak 2 petak (atas/bawah/kiri/kanan) mengelilingi 1 petak pusat kosong. Menarik semua bidak dalam kotak 5×5 mendekat 1 petak—yang bertabrakan langsung hancur! Raja tetap aman.'
+      },
+      {
+        title: 'PENOBATAN DARAH',
+        badge: '5M • 1 GILIRAN',
+        diagram: 'BLOOD_CORONATION',
+        text: '3 Pion membentuk tombak segitiga rapat (▲). Mengorbankan 2 pion sayap agar pion ujung berubah jadi Gajah (petak terang) atau Kuda (petak gelap) + membekukan musuh di 3×3!'
+      },
+      {
+        title: 'SUAR SURYA',
+        badge: '6M • 1 GILIRAN',
+        diagram: 'SOLAR_FLARE',
+        text: 'Raja didampingi minimal 2 bidak bukan pion yang menempel di sebelahnya. Memancarkan gelombang 7×7 yang menghapus segel/cermin/hantu lawan, menyembuhkan beku kawan & mendorong musuh!'
       }
     ]
   },
   {
     id: 'auras',
-    label: 'AURAS & SURGES',
+    label: 'AURA & KOMBO',
     items: [
       {
-        title: 'AEGIS WALL (PASSIVE)',
+        title: 'PERISAI AEGIS (PASIF)',
         badge: '0 MANA',
         diagram: 'AEGIS_WALL',
-        text: 'Connect ≥3 friendly pawns diagonally. They become immune to spell destruction AND completely block Railgun penetration.'
+        text: 'Sambungkan minimal 3 Pion secara diagonal. Mereka kebal hancur oleh sihir dan memblokir tembusan Meriam Laser.'
       },
       {
-        title: 'SOUL TETHER (PASSIVE)',
+        title: 'RANTAI JIWA (PASIF)',
         badge: '0 MANA',
         diagram: 'SOUL_TETHER',
-        text: 'Any piece under an Absolute Pin to its King is Soul Tethered: banned from joining rituals and yields 0 Mana when captured!'
+        text: 'Bidak yang terkena Pin Mutlak ke Rajanya tidak bisa ikut ritual dan menghasilkan 0 Mana saat dimakan!'
       },
       {
-        title: 'CHAIN LIGHTNING (SURGE)',
-        badge: '3M • INSTANT',
+        title: 'RANTAI BENTENG (PASIF)',
+        badge: '0 MANA',
+        diagram: 'BASTION_LINK',
+        text: 'Hubungkan 2 Benteng sekutu secara lurus tanpa halangan. Jika salah satunya dimakan, kamu dapat bonus +2 Mana dan pemakannya langsung Beku 1 giliran!'
+      },
+      {
+        title: 'SALIB GERHANA (PASIF)',
+        badge: '0 MANA',
+        diagram: 'ECLIPSE_CROSS',
+        text: '2 Gajah yang jalur diagonal kosongnya berpotongan di 1 petak X. Musuh (bukan Raja) yang mendarat di petak X itu kehilangan 1 Mana untukmu!'
+      },
+      {
+        title: 'PETIR BERANTAI (KOMBO)',
+        badge: '3M • INSTAN',
         diagram: 'CHAIN_LIGHT',
-        text: 'Triggered right after a move that Forks ≥2 enemies worth ≥3 (incl. Royal Fork). Cast immediately to Freeze 1 non-King target for 1 turn.'
+        text: 'Aktif setelah langkah Garpu (mengancam ≥2 bidak mahal lawan). Langsung membekukan 1 target (bukan Raja) selama 1 giliran.'
       },
       {
-        title: 'PHASE SHIFT (SURGE)',
-        badge: '2M • INSTANT',
+        title: 'WUJUD HANTU (KOMBO)',
+        badge: '2M • INSTAN',
         diagram: 'PHASE_SHIFT',
-        text: 'Triggered right after a Discovered Attack. Cast immediately to make the moving piece Phased (immune to capture, still blocks) for 1 enemy turn.'
+        text: 'Aktif setelah Serangan Terbuka (Discovered Attack). Membuat bidak yang baru bergerak kebal dimakan selama 1 giliran lawan.'
+      },
+      {
+        title: 'TOMBAK SEDOT (KOMBO)',
+        badge: '2M • INSTAN',
+        diagram: 'SIPHON_LANCE',
+        text: 'Aktif saat menusuk lurus 2 musuh sekaligus (Skewer). Mencuri 2 Mana langsung dari altar lawan + membekukan bidak di belakangnya!'
+      },
+      {
+        title: 'LANGKAH BAYANGAN (KOMBO)',
+        badge: '3M • INSTAN',
+        diagram: 'SHADOW_STEP',
+        text: 'Aktif setelah Kuda memakan bidak lawan. Kuda bisa langsung bergeser 1 petak kosong (atas/bawah/kiri/kanan) untuk kabur atau menyergap!'
+      },
+      {
+        title: 'TUKAR CERMIN (KOMBO)',
+        badge: '4M • INSTAN',
+        diagram: 'QUANTUM_SWAP',
+        text: 'Aktif saat bidak (bukan Raja) mendarat di posisi cermin kiri-kanan (a↔h..d↔e) dari bidak kawan. Langsung menukar posisi keduanya!'
       }
     ]
   }
@@ -353,7 +483,7 @@ export function initTitleAndCodex(callbacks = {}) {
 
   const sub = document.createElement('div');
   sub.className = 'title-sub';
-  sub.textContent = 'GEOMETRIC RITUAL • GAMBIT MANA';
+  sub.textContent = 'CATUR RITUAL SIHIR • 100% OFFLINE';
 
   const statsBar = document.createElement('div');
   statsBar.className = 'title-stats';
@@ -365,7 +495,7 @@ export function initTitleAndCodex(callbacks = {}) {
   const diffRow = document.createElement('div');
   diffRow.className = 'mode-seg-row';
   const diffBtns = {};
-  for (const [id, label] of [['novice', 'NOVICE'], ['arcanist', 'ARCANIST'], ['archmage', 'ARCHMAGE']]) {
+  for (const [id, label] of [['novice', 'PEMULA'], ['arcanist', 'PENYIHIR'], ['archmage', 'MAHASIHIR']]) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'pixel-btn secondary';
@@ -383,11 +513,11 @@ export function initTitleAndCodex(callbacks = {}) {
   const btnW = document.createElement('button');
   btnW.type = 'button';
   btnW.className = 'pixel-btn secondary';
-  btnW.textContent = 'PLAY WHITE';
+  btnW.textContent = 'MAIN PUTIH';
   const btnB = document.createElement('button');
   btnB.type = 'button';
   btnB.className = 'pixel-btn secondary';
-  btnB.textContent = 'PLAY BLACK';
+  btnB.textContent = 'MAIN HITAM';
   btnW.addEventListener('click', () => { titleDraft.humanColor = 'w'; syncTitleControls(); });
   btnB.addEventListener('click', () => { titleDraft.humanColor = 'b'; syncTitleControls(); });
   colorRow.appendChild(btnW);
@@ -396,7 +526,7 @@ export function initTitleAndCodex(callbacks = {}) {
   const btnPlayBot = document.createElement('button');
   btnPlayBot.type = 'button';
   btnPlayBot.className = 'pixel-btn ready-glow title-main-btn';
-  btnPlayBot.textContent = 'PLAY VS BOT';
+  btnPlayBot.textContent = 'MAIN LAWAN BOT';
   btnPlayBot.addEventListener('click', () => {
     hideTitleScreen();
     if (uiCallbacks.onStartVsBot) {
@@ -411,7 +541,7 @@ export function initTitleAndCodex(callbacks = {}) {
   const btnPassPlay = document.createElement('button');
   btnPassPlay.type = 'button';
   btnPassPlay.className = 'pixel-btn arcane title-main-btn';
-  btnPassPlay.textContent = 'PASS & PLAY (2P)';
+  btnPassPlay.textContent = 'MAIN BERDUA (1 LAYAR)';
   btnPassPlay.addEventListener('click', () => {
     hideTitleScreen();
     if (uiCallbacks.onStartPassPlay) uiCallbacks.onStartPassPlay();
@@ -422,7 +552,7 @@ export function initTitleAndCodex(callbacks = {}) {
   puzzleWrap.className = 'title-puzzles';
   const puzzleTitle = document.createElement('div');
   puzzleTitle.className = 'mode-section-label';
-  puzzleTitle.textContent = 'QUICK ARCANE PUZZLES';
+  puzzleTitle.textContent = 'LATIHAN TEKA-TEKI SIHIR';
   const puzzleGrid = document.createElement('div');
   puzzleGrid.className = 'puzzle-btn-col';
   const puzzleBtns = {};
@@ -444,7 +574,7 @@ export function initTitleAndCodex(callbacks = {}) {
   const btnCodex = document.createElement('button');
   btnCodex.type = 'button';
   btnCodex.className = 'pixel-btn burn title-main-btn';
-  btnCodex.textContent = 'ARCANE CODEX (GUIDE)';
+  btnCodex.textContent = 'BUKU PANDUAN SIHIR';
   btnCodex.addEventListener('click', () => openCodex());
 
   card.appendChild(emblemCanvas);
@@ -476,16 +606,16 @@ export function initTitleAndCodex(callbacks = {}) {
 
     const solved = Array.isArray(stats.puzzlesSolved) ? stats.puzzlesSolved : [];
     statsBar.textContent =
-      `MATCHES ${stats.matches || 0} • WINS ${stats.humanWins || 0} • SPELLS ${stats.spellsCast || 0} • PUZZLES ${solved.length}/${QUICK_PUZZLES.length}`;
+      `MAIN ${stats.matches || 0} • MENANG ${stats.humanWins || 0} • SIHIR ${stats.spellsCast || 0} • TEKA-TEKI ${solved.length}/${QUICK_PUZZLES.length}`;
 
     for (const p of QUICK_PUZZLES) {
       const done = solved.includes(p.id);
-      puzzleBtns[p.id].textContent = done ? `★ ${p.title} [SOLVED]` : p.title;
+      puzzleBtns[p.id].textContent = done ? `★ ${p.title} [SELESAI]` : p.title;
       puzzleBtns[p.id].classList.toggle('is-selected', done);
     }
   };
 
-  // --- 2. ARCANE CODEX MODAL ---
+  // --- 2. BUKU PANDUAN SIHIR MODAL ---
   codexEl = document.createElement('div');
   codexEl.id = 'codex-modal';
   codexEl.className = 'hud-modal-backdrop codex-backdrop';
@@ -497,11 +627,11 @@ export function initTitleAndCodex(callbacks = {}) {
   codexHeader.className = 'codex-header';
   const codexTitle = document.createElement('span');
   codexTitle.className = 'hud-modal-title';
-  codexTitle.textContent = 'ARCANE CODEX';
+  codexTitle.textContent = 'BUKU PANDUAN SIHIR';
   const codexClose = document.createElement('button');
   codexClose.type = 'button';
   codexClose.className = 'pixel-btn secondary';
-  codexClose.textContent = 'CLOSE';
+  codexClose.textContent = 'TUTUP';
   codexClose.addEventListener('click', () => closeCodex());
   codexHeader.appendChild(codexTitle);
   codexHeader.appendChild(codexClose);

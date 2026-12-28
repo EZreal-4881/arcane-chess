@@ -24,11 +24,12 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Verify Core, Ritual & AI Test Suites
+      - name: Verify Core, Ritual, AI & Spells v2 Test Suites
         run: |
           node tests/test-chess-rules.mjs
           node tests/test-fase2-rituals.mjs
           node tests/test-fase4-ai.mjs
+          node tests/test-fase6-spells-v2.mjs
 
       - name: Install Capacitor dependencies
         run: npm install
@@ -40,14 +41,41 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Configure Android Version & Persistent Signing
+        env:
+          ANDROID_DEBUG_KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          APP_VERSION=$(node -p "require('./package.json').version")
+          VERSION_CODE=${{ github.run_number }}
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+
+          sed -i -E "s/versionCode [0-9]+/versionCode ${VERSION_CODE}/" android/app/build.gradle
+          sed -i -E "s/versionName \"[^\"]+\"/versionName \"${APP_VERSION}\"/" android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
+
+          if [ -n "$ANDROID_DEBUG_KEYSTORE_B64" ]; then
+            mkdir -p "$HOME/.android"
+            echo "$ANDROID_DEBUG_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+            keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
+          else
+            echo "::warning::ANDROID_DEBUG_KEYSTORE_B64 not set; using ephemeral debug keystore."
+          fi
+
       - name: Build Debug APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
 
+      - name: Prepare Versioned APK
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist/arcane-chess-v${APP_VERSION}-b${VERSION_CODE}.apk"
+          ls -lh dist/
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: arcane-chess-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: dist/arcane-chess-v${{ env.APP_VERSION }}-b${{ env.VERSION_CODE }}.apk

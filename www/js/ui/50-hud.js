@@ -1,33 +1,35 @@
 import { GRID, MAX_MANA, PIECE_MANA_VALUE } from '../core/01-config.js';
 import { sqToAlgebraic } from '../core/03-chess-rules.js';
 import { getSpriteCanvas } from '../render/12-pixel-sprites.js';
+import { renderGuardianPortrait } from '../render/14-pixel-assets.js';
 
 const PROMO_OPTIONS = [
-  { type: 'q', label: 'Q', name: 'Queen' },
-  { type: 'r', label: 'R', name: 'Rook' },
-  { type: 'b', label: 'B', name: 'Bishop' },
-  { type: 'n', label: 'N', name: 'Knight' }
+  { type: 'q', label: 'M', name: 'Menteri' },
+  { type: 'r', label: 'B', name: 'Benteng' },
+  { type: 'b', label: 'G', name: 'Gajah' },
+  { type: 'n', label: 'K', name: 'Kuda' }
 ];
 
 const PIECE_NAMES = {
-  p: 'PAWN',
-  n: 'KNIGHT',
-  b: 'BISHOP',
-  r: 'ROOK',
-  q: 'QUEEN',
-  k: 'KING'
+  p: 'PION',
+  n: 'KUDA',
+  b: 'GAJAH',
+  r: 'BENTENG',
+  q: 'MENTERI',
+  k: 'RAJA'
 };
 
 const AI_LEVEL_META = [
-  { id: 'novice',   label: 'NOVICE',   short: 'NOV', desc: 'IMPULSIVE • EASILY BAITED BY GAMBITS' },
-  { id: 'arcanist', label: 'ARCANIST', short: 'ARC', desc: 'BALANCED • GUARDS AGAINST RITUALS' },
-  { id: 'archmage', label: 'ARCHMAGE', short: 'MAG', desc: 'RUTHLESS • SOUL TETHER & BATTERY MASTER' }
+  { id: 'novice',   label: 'PEMULA',    short: 'PML', desc: 'SANTAI • MUDAH TERPANCING JEBAKAN' },
+  { id: 'arcanist', label: 'PENYIHIR',  short: 'PNY', desc: 'SEIMBANG • WASPADA TERHADAP RITUAL' },
+  { id: 'archmage', label: 'MAHASIHIR', short: 'MHS', desc: 'KEJAM • AHLI PIN & KOMBO RITUAL' }
 ];
 
 let dom = null;
 let callbacks = {};
 let bannerTimer = null;
 let lastGameOverDismissed = false;
+let lastPortraitTick = -1;
 let draftMode = { gameMode: '2p', difficulty: 'arcanist', humanColor: 'w' };
 
 export function initHud(cbs = {}) {
@@ -41,13 +43,25 @@ export function initHud(cbs = {}) {
   const statusText = document.getElementById('status-text');
   const phaseBadge = document.getElementById('phase-badge');
 
-  // Top Bar: clickable title (Home Menu) + Turn Pill + Mode + Codex (?) + Mute
+  // Top Bar: clickable title (Home Menu) + AI Rival Portrait + Turn Pill + Mode + Codex (?) + Mute
   const titleEl = topBar?.querySelector('.title');
-  if (titleEl) {
-    titleEl.title = 'Open Menu';
+  const rivalPortrait = document.createElement('canvas');
+  rivalPortrait.width = 20;
+  rivalPortrait.height = 24;
+  rivalPortrait.className = 'guardian-portrait portrait-sm portrait-b';
+  rivalPortrait.style.display = 'none';
+  rivalPortrait.title = 'Opponent Guardian';
+
+  if (titleEl && topBar) {
+    const brandWrap = document.createElement('div');
+    brandWrap.className = 'hud-brand-wrap';
+    titleEl.title = 'Buka Menu Utama';
     titleEl.addEventListener('click', () => {
       if (callbacks.onOpenMenu) callbacks.onOpenMenu();
     });
+    topBar.insertBefore(brandWrap, titleEl);
+    brandWrap.appendChild(rivalPortrait);
+    brandWrap.appendChild(titleEl);
   }
 
   const actionsWrap = document.createElement('div');
@@ -56,14 +70,14 @@ export function initHud(cbs = {}) {
   const turnPill = document.createElement('span');
   turnPill.id = 'turn-pill';
   turnPill.className = 'turn-pill turn-w';
-  turnPill.innerHTML = '<span class="turn-dot"></span><span class="turn-label">WHITE</span>';
+  turnPill.innerHTML = '<span class="turn-dot"></span><span class="turn-label">PUTIH</span>';
 
   const modeBtn = document.createElement('button');
   modeBtn.id = 'btn-mode';
   modeBtn.type = 'button';
   modeBtn.className = 'pixel-btn secondary mode-btn';
   modeBtn.textContent = '2P';
-  modeBtn.setAttribute('aria-label', 'Match Mode');
+  modeBtn.setAttribute('aria-label', 'Mode Permainan');
   modeBtn.addEventListener('click', () => {
     openModeModal();
   });
@@ -73,7 +87,7 @@ export function initHud(cbs = {}) {
   codexBtn.type = 'button';
   codexBtn.className = 'pixel-btn secondary';
   codexBtn.textContent = '?';
-  codexBtn.setAttribute('aria-label', 'Arcane Codex');
+  codexBtn.setAttribute('aria-label', 'Buku Panduan Sihir');
   codexBtn.addEventListener('click', () => {
     if (callbacks.onOpenCodex) callbacks.onOpenCodex();
   });
@@ -82,8 +96,8 @@ export function initHud(cbs = {}) {
   muteBtn.id = 'btn-mute';
   muteBtn.type = 'button';
   muteBtn.className = 'pixel-btn secondary mute-btn';
-  muteBtn.textContent = 'SFX';
-  muteBtn.setAttribute('aria-label', 'Toggle Sound');
+  muteBtn.textContent = 'SUARA';
+  muteBtn.setAttribute('aria-label', 'Matikan atau Nyalakan Suara');
   muteBtn.addEventListener('click', () => {
     if (callbacks.onToggleMute) callbacks.onToggleMute();
   });
@@ -99,6 +113,13 @@ export function initHud(cbs = {}) {
     topBar.appendChild(actionsWrap);
   }
 
+  // Player 2 Top Arcane Dock (shown in 2P Pass & Play right above the board)
+  const dockP2 = document.createElement('section');
+  dockP2.id = 'arcane-dock-p2';
+  if (app && stageWrap) {
+    app.insertBefore(dockP2, stageWrap);
+  }
+
   // One-Handed Arcane Action Dock (above #bottom-bar)
   const dock = document.createElement('section');
   dock.id = 'arcane-dock';
@@ -110,7 +131,7 @@ export function initHud(cbs = {}) {
   const banner = document.createElement('div');
   banner.id = 'check-banner';
   banner.className = 'hud-banner';
-  banner.textContent = 'CHECK!';
+  banner.textContent = 'SKAK!';
   stageWrap.appendChild(banner);
 
   // Bot Thinking Pixel Indicator (non-blocking top pill)
@@ -119,10 +140,10 @@ export function initHud(cbs = {}) {
   thinkPill.className = 'bot-thinking-pill';
   thinkPill.innerHTML =
     '<span class="think-dots"><span></span><span></span><span></span></span>' +
-    '<span class="think-label">AI THINKING</span>';
+    '<span class="think-label">BOT BERPIKIR</span>';
   stageWrap.appendChild(thinkPill);
 
-  // Match Mode Setup Modal (Pass & Play 2P vs VS AI Bot)
+  // Match Mode Setup Modal (Main Berdua 2P vs Lawan Bot)
   const modeBackdrop = document.createElement('div');
   modeBackdrop.id = 'mode-modal';
   modeBackdrop.className = 'hud-modal-backdrop';
@@ -132,18 +153,18 @@ export function initHud(cbs = {}) {
 
   const modeTitle = document.createElement('div');
   modeTitle.className = 'hud-modal-title';
-  modeTitle.textContent = 'MATCH MODE';
+  modeTitle.textContent = 'PILIH MODE';
 
   const modeToggleRow = document.createElement('div');
   modeToggleRow.className = 'mode-seg-row';
   const btnMode2p = document.createElement('button');
   btnMode2p.type = 'button';
   btnMode2p.className = 'pixel-btn secondary';
-  btnMode2p.textContent = 'PASS & PLAY (2P)';
+  btnMode2p.textContent = 'MAIN BERDUA (2P)';
   const btnModeAi = document.createElement('button');
   btnModeAi.type = 'button';
   btnModeAi.className = 'pixel-btn secondary';
-  btnModeAi.textContent = 'VS AI BOT';
+  btnModeAi.textContent = 'LAWAN BOT AI';
   modeToggleRow.appendChild(btnMode2p);
   modeToggleRow.appendChild(btnModeAi);
 
@@ -152,7 +173,7 @@ export function initHud(cbs = {}) {
 
   const diffLabel = document.createElement('div');
   diffLabel.className = 'mode-section-label';
-  diffLabel.textContent = 'DIFFICULTY';
+  diffLabel.textContent = 'TINGKAT KESULITAN';
 
   const diffRow = document.createElement('div');
   diffRow.className = 'mode-seg-row';
@@ -175,18 +196,18 @@ export function initHud(cbs = {}) {
 
   const colorLabel = document.createElement('div');
   colorLabel.className = 'mode-section-label';
-  colorLabel.textContent = 'PLAY AS';
+  colorLabel.textContent = 'MAIN SEBAGAI';
 
   const colorRow = document.createElement('div');
   colorRow.className = 'mode-seg-row';
   const btnPlayW = document.createElement('button');
   btnPlayW.type = 'button';
   btnPlayW.className = 'pixel-btn secondary';
-  btnPlayW.textContent = 'WHITE (1ST)';
+  btnPlayW.textContent = 'PUTIH (JALAN DULU)';
   const btnPlayB = document.createElement('button');
   btnPlayB.type = 'button';
   btnPlayB.className = 'pixel-btn secondary';
-  btnPlayB.textContent = 'BLACK (2ND)';
+  btnPlayB.textContent = 'HITAM (KEDUA)';
   colorRow.appendChild(btnPlayW);
   colorRow.appendChild(btnPlayB);
 
@@ -201,11 +222,11 @@ export function initHud(cbs = {}) {
   const btnStartMode = document.createElement('button');
   btnStartMode.type = 'button';
   btnStartMode.className = 'pixel-btn ready-glow';
-  btnStartMode.textContent = 'START MATCH';
+  btnStartMode.textContent = 'MULAI MAIN';
   const btnCloseMode = document.createElement('button');
   btnCloseMode.type = 'button';
   btnCloseMode.className = 'pixel-btn secondary';
-  btnCloseMode.textContent = 'CLOSE';
+  btnCloseMode.textContent = 'TUTUP';
   modeActions.appendChild(btnStartMode);
   modeActions.appendChild(btnCloseMode);
 
@@ -278,11 +299,11 @@ export function initHud(cbs = {}) {
 
   const promoTitle = document.createElement('div');
   promoTitle.className = 'hud-modal-title';
-  promoTitle.textContent = 'PROMOTE PAWN';
+  promoTitle.textContent = 'PROMOSI PION';
 
   const promoSub = document.createElement('div');
   promoSub.className = 'hud-modal-sub';
-  promoSub.textContent = 'CHOOSE ASCENSION PIECE';
+  promoSub.textContent = 'PILIH BIDAK PENGGANTI';
 
   const promoGrid = document.createElement('div');
   promoGrid.className = 'promo-grid';
@@ -314,7 +335,7 @@ export function initHud(cbs = {}) {
   const promoCancel = document.createElement('button');
   promoCancel.type = 'button';
   promoCancel.className = 'pixel-btn secondary';
-  promoCancel.textContent = 'CANCEL';
+  promoCancel.textContent = 'BATAL';
   promoCancel.addEventListener('click', () => {
     if (callbacks.onPromoteCancel) callbacks.onPromoteCancel();
   });
@@ -356,7 +377,7 @@ export function initHud(cbs = {}) {
   const playAgainBtn = document.createElement('button');
   playAgainBtn.type = 'button';
   playAgainBtn.className = 'pixel-btn';
-  playAgainBtn.textContent = 'PLAY AGAIN';
+  playAgainBtn.textContent = 'MAIN LAGI';
   playAgainBtn.addEventListener('click', () => {
     lastGameOverDismissed = false;
     if (callbacks.onReset) callbacks.onReset();
@@ -365,7 +386,7 @@ export function initHud(cbs = {}) {
   const inspectBtn = document.createElement('button');
   inspectBtn.type = 'button';
   inspectBtn.className = 'pixel-btn secondary';
-  inspectBtn.textContent = 'BOARD';
+  inspectBtn.textContent = 'LIHAT PAPAN';
   inspectBtn.addEventListener('click', () => {
     lastGameOverDismissed = true;
     goBackdrop.classList.remove('open');
@@ -381,17 +402,34 @@ export function initHud(cbs = {}) {
   goBackdrop.appendChild(goBox);
   stageWrap.appendChild(goBackdrop);
 
+  // Persistent Animated Guardian Portrait Canvases for Bottom & Top Docks
+  const portraitBottom = document.createElement('canvas');
+  portraitBottom.width = 20;
+  portraitBottom.height = 24;
+  portraitBottom.className = 'guardian-portrait portrait-dock portrait-w';
+
+  const portraitTop = document.createElement('canvas');
+  portraitTop.width = 20;
+  portraitTop.height = 24;
+  portraitTop.className = 'guardian-portrait portrait-dock portrait-b';
+
   dom = {
+    app,
     turnPill,
     turnLabel: turnPill.querySelector('.turn-label'),
     modeBtn,
     muteBtn,
     statusText,
     dock,
+    dockP2,
+    rivalPortrait,
+    portraitBottom,
+    portraitTop,
     banner,
     thinkPill,
     thinkLabel: thinkPill.querySelector('.think-label'),
     promoBackdrop,
+    promoBox,
     promoButtons,
     goBackdrop,
     goTitle,
@@ -438,47 +476,70 @@ function makeBtn(label, className, onClick, disabled = false) {
   return b;
 }
 
-function renderArcaneDock(state, uiState) {
-  const dock = dom.dock;
-  if (!dock) return;
+function getSideCastableRituals(state, color) {
+  const armed = state.rituals?.armed || [];
+  const mana = state.mana[color] || 0;
+  return armed.filter((r) => r.color === color && r.ready && r.hasValidTarget && mana >= r.cost);
+}
 
-  dock.innerHTML = '';
-  dock.className = '';
+function getSideChargingCount(state, color) {
+  const armed = state.rituals?.armed || [];
+  return armed.filter((r) => r.color === color && !r.ready && r.hasValidTarget).length;
+}
 
-  const isOver =
-    state.status === 'CHECKMATE' ||
-    state.status === 'STALEMATE' ||
-    state.status === 'DRAW';
+const SPELL_SHORT_LABELS = {
+  RAILGUN: 'LASER',
+  VOID_COLLAPSE: 'VOID',
+  PRISM_PARRY: 'CERMIN',
+  OBELISK_SEAL: 'OBELISK',
+  GRAVITY_WELL: 'GRAVITASI',
+  BLOOD_CORONATION: 'NOBAT',
+  SOLAR_FLARE: 'SURYA'
+};
 
+function renderSpecialModeIntoDock(dock, state, uiState, isOver) {
   const mode = uiState.mode || 'NORMAL';
 
-  // MODE 1: TACTICAL SURGE POPUP (after Fork / Discovered Attack)
+  // MODE 1: SIHIR REAKSI / SURGE
   if (mode === 'SURGE' && uiState.activeSurge && !isOver) {
     dock.classList.add('mode-surge');
     const surge = uiState.activeSurge;
-    const ownerLabel = surge.color === 'w' ? 'WHITE' : 'BLACK';
+    const ownerLabel = surge.color === 'w' ? 'PUTIH' : 'HITAM';
 
     const info = document.createElement('div');
     info.className = 'dock-info';
+    let btnVerb = 'PAKAI';
+    let canConfirm = true;
+
     if (surge.type === 'CHAIN_LIGHT') {
       const targetSq = uiState.selectedTargetSq;
-      const targetStr = targetSq >= 0 ? sqToAlgebraic(targetSq) : 'TAP TARGET';
-      info.innerHTML = `<strong>SURGE (${ownerLabel}):</strong> CHAIN LIGHTNING (${surge.cost}M) → FREEZE ${targetStr} 1T`;
-    } else {
-      const srcStr = sqToAlgebraic(surge.sourceSq);
-      info.innerHTML = `<strong>SURGE (${ownerLabel}):</strong> PHASE SHIFT (${surge.cost}M) → PHASE ${srcStr} 1T`;
+      const targetStr = targetSq >= 0 ? sqToAlgebraic(targetSq) : 'PILIH TARGET';
+      info.innerHTML = `<strong>KOMBO (${ownerLabel}):</strong> PETIR BERANTAI (${surge.cost}M) → BEKUKAN ${targetStr} 1 GILIRAN`;
+      btnVerb = 'BEKUKAN';
+      canConfirm = typeof targetSq === 'number' && targetSq >= 0;
+    } else if (surge.type === 'PHASE_SHIFT') {
+      info.innerHTML = `<strong>KOMBO (${ownerLabel}):</strong> WUJUD HANTU (${surge.cost}M) → ${sqToAlgebraic(surge.sourceSq)} KEBAL 1 GILIRAN`;
+      btnVerb = 'HANTU';
+    } else if (surge.type === 'SIPHON_LANCE') {
+      info.innerHTML = `<strong>KOMBO (${ownerLabel}):</strong> TOMBAK SEDOT (${surge.cost}M) → CURI 2M & BEKUKAN ${sqToAlgebraic(surge.backSq)}`;
+      btnVerb = 'SEDOT';
+    } else if (surge.type === 'SHADOW_STEP') {
+      const targetSq = uiState.selectedTargetSq;
+      const targetStr = targetSq >= 0 ? sqToAlgebraic(targetSq) : 'PILIH PETAK';
+      info.innerHTML = `<strong>KOMBO (${ownerLabel}):</strong> LANGKAH BAYANGAN (${surge.cost}M) → GESER KE ${targetStr}`;
+      btnVerb = 'GESER';
+      canConfirm = typeof targetSq === 'number' && targetSq >= 0;
+    } else if (surge.type === 'QUANTUM_SWAP') {
+      info.innerHTML = `<strong>KOMBO (${ownerLabel}):</strong> TUKAR CERMIN (${surge.cost}M) → ${sqToAlgebraic(surge.sourceSq)} ⇄ ${sqToAlgebraic(surge.partnerSq)}`;
+      btnVerb = 'TUKAR';
     }
     dock.appendChild(info);
 
     const row = document.createElement('div');
     row.className = 'dock-row';
-    const canConfirm =
-      surge.type === 'PHASE_SHIFT' ||
-      (typeof uiState.selectedTargetSq === 'number' && uiState.selectedTargetSq >= 0);
-
     row.appendChild(
       makeBtn(
-        `CAST ${surge.type === 'CHAIN_LIGHT' ? 'FREEZE' : 'PHASE'} (-${surge.cost}M)`,
+        `${btnVerb} (-${surge.cost}M)`,
         'pixel-btn arcane ready-glow',
         () => callbacks.onConfirmSurge && callbacks.onConfirmSurge(),
         !canConfirm
@@ -486,16 +547,16 @@ function renderArcaneDock(state, uiState) {
     );
     row.appendChild(
       makeBtn(
-        'SKIP',
+        'LEWATI',
         'pixel-btn secondary compact',
         () => callbacks.onSkipSurge && callbacks.onSkipSurge()
       )
     );
     dock.appendChild(row);
-    return;
+    return true;
   }
 
-  // MODE 2: MAJOR RITUAL TARGETING & PREVIEW (Anti-Misclick)
+  // MODE 2: PILIH TARGET RITUAL BESAR (Anti Salah Pencet)
   if (mode === 'RITUAL_TARGET' && !isOver) {
     dock.classList.add('mode-ritual');
     const rituals = uiState.castableRituals || [];
@@ -509,7 +570,7 @@ function renderArcaneDock(state, uiState) {
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = `ritual-chip ${active && r.id === active.id ? 'active' : ''}`;
-        chip.textContent = `${r.type === 'RAILGUN' ? 'RAILGUN' : 'VOID'} ${r.cost}M`;
+        chip.textContent = `${SPELL_SHORT_LABELS[r.type] || r.type} ${r.cost}M`;
         chip.addEventListener('click', () => {
           if (callbacks.onPickRitual) callbacks.onPickRitual(r.id);
         });
@@ -520,7 +581,7 @@ function renderArcaneDock(state, uiState) {
 
     const info = document.createElement('div');
     info.className = 'dock-info';
-    info.innerHTML = uiState.ritualPreviewText || '<strong>TAP HIGHLIGHTED TARGET</strong>';
+    info.innerHTML = uiState.ritualPreviewText || '<strong>KETUK PETAK TARGET YANG MENYALA</strong>';
     dock.appendChild(info);
 
     const row = document.createElement('div');
@@ -528,7 +589,7 @@ function renderArcaneDock(state, uiState) {
     if (active && active.type === 'RAILGUN' && (active.rays || []).filter((r) => r.hasEnemyTarget).length > 1) {
       row.appendChild(
         makeBtn(
-          'AIM ⇄',
+          'ARAH ⇄',
           'pixel-btn secondary compact',
           () => callbacks.onCycleRailgunRay && callbacks.onCycleRailgunRay()
         )
@@ -536,7 +597,7 @@ function renderArcaneDock(state, uiState) {
     }
     row.appendChild(
       makeBtn(
-        active ? `CONFIRM CAST (-${active.cost}M)` : 'CONFIRM CAST',
+        active ? `LUNCURKAN (-${active.cost}M)` : 'LUNCURKAN',
         'pixel-btn ready-glow',
         () => callbacks.onConfirmRitual && callbacks.onConfirmRitual(),
         !uiState.canConfirmRitual
@@ -544,16 +605,16 @@ function renderArcaneDock(state, uiState) {
     );
     row.appendChild(
       makeBtn(
-        'CANCEL',
+        'BATAL',
         'pixel-btn secondary compact',
         () => callbacks.onCancelMode && callbacks.onCancelMode()
       )
     );
     dock.appendChild(row);
-    return;
+    return true;
   }
 
-  // MODE 3: SOUL BURN SACRIFICE PREVIEW (Anti-Misclick)
+  // MODE 3: BAKAR JIWA (Tumbal Bidak Jadi Mana)
   if (mode === 'SOUL_BURN' && !isOver) {
     dock.classList.add('mode-burn');
     const sq = uiState.selectedBurnSq;
@@ -563,9 +624,9 @@ function renderArcaneDock(state, uiState) {
     if (piece) {
       const val = PIECE_MANA_VALUE[piece.type] || 0;
       const nextMana = Math.min(MAX_MANA, (state.mana[state.turn] || 0) + val);
-      info.innerHTML = `<strong>SOUL BURN:</strong> ${PIECE_NAMES[piece.type]}@${sqToAlgebraic(sq)} → +${val}M (${nextMana}/${MAX_MANA})`;
+      info.innerHTML = `<strong>BAKAR JIWA:</strong> ${PIECE_NAMES[piece.type]}@${sqToAlgebraic(sq)} → +${val}M (${nextMana}/${MAX_MANA})`;
     } else {
-      info.innerHTML = '<strong>SOUL BURN:</strong> TAP AN OWN PIECE TO HARVEST MANA';
+      info.innerHTML = '<strong>BAKAR JIWA:</strong> KETUK BIDAK SENDIRI UNTUK JADI MANA';
     }
     dock.appendChild(info);
 
@@ -573,7 +634,7 @@ function renderArcaneDock(state, uiState) {
     row.className = 'dock-row';
     row.appendChild(
       makeBtn(
-        'CONFIRM BURN',
+        'BAKAR!',
         'pixel-btn burn',
         () => callbacks.onConfirmBurn && callbacks.onConfirmBurn(),
         !piece
@@ -581,79 +642,41 @@ function renderArcaneDock(state, uiState) {
     );
     row.appendChild(
       makeBtn(
-        'CANCEL',
+        'BATAL',
         'pixel-btn secondary compact',
         () => callbacks.onCancelMode && callbacks.onCancelMode()
       )
     );
     dock.appendChild(row);
-    return;
+    return true;
   }
 
-  // MODE 0: NORMAL PLAY DOCK (Mana + QoL Undo/Flip/Reset/Menu + CAST RITUAL + SOUL BURN)
-  const chips = document.createElement('div');
-  chips.className = 'mana-chips';
-  chips.innerHTML =
-    `<span class="mana-chip chip-w">W ${state.mana.w}/${MAX_MANA}M</span>` +
-    `<span class="mana-chip chip-b">B ${state.mana.b}/${MAX_MANA}M</span>`;
+  return false;
+}
 
-  const qolRow = document.createElement('div');
-  qolRow.className = 'qol-row';
+function buildActionRow(state, uiState, ownerColor, isOwnerActive, isOver) {
   const botBusy = Boolean(uiState.botThinking);
+  const castable = isOwnerActive ? (uiState.castableRituals || []) : getSideCastableRituals(state, ownerColor);
+  const chargingCount = isOwnerActive ? (uiState.chargingCount || 0) : getSideChargingCount(state, ownerColor);
+  const canBurn = isOwnerActive && !isOver && !botBusy && (uiState.legalBurnCount || 0) > 0;
 
-  qolRow.appendChild(
-    makeBtn(
-      'UNDO',
-      'pixel-btn secondary qol-btn',
-      () => callbacks.onUndo && callbacks.onUndo(),
-      botBusy || !uiState.canUndo
-    )
-  );
-  qolRow.appendChild(
-    makeBtn(
-      'FLIP',
-      `pixel-btn secondary qol-btn ${uiState.flipped ? 'is-active' : ''}`,
-      () => callbacks.onToggleFlip && callbacks.onToggleFlip()
-    )
-  );
-  qolRow.appendChild(
-    makeBtn(
-      'RESET',
-      'pixel-btn secondary qol-btn',
-      () => {
-        lastGameOverDismissed = false;
-        if (callbacks.onReset) callbacks.onReset();
-      }
-    )
-  );
-  qolRow.appendChild(
-    makeBtn(
-      'MENU',
-      'pixel-btn secondary qol-btn',
-      () => callbacks.onOpenMenu && callbacks.onOpenMenu()
-    )
-  );
-
-  chips.appendChild(qolRow);
-  dock.appendChild(chips);
-
-  const castable = uiState.castableRituals || [];
-  const chargingCount = uiState.chargingCount || 0;
-  const canBurn = !isOver && !botBusy && (uiState.legalBurnCount || 0) > 0;
-
-  let castLabel = 'CAST RITUAL';
+  let castLabel = 'SIHIR RITUAL';
   let castClass = 'pixel-btn';
   if (botBusy) {
-    castLabel = 'BOT THINKING...';
+    castLabel = 'BOT BERPIKIR...';
+  } else if (!isOwnerActive) {
+    if (castable.length > 0) castLabel = `SIAP (${castable.length})`;
+    else if (chargingCount > 0) castLabel = `ISI DAYA (${chargingCount})`;
+    else castLabel = 'SIHIR RITUAL';
   } else if (castable.length === 1) {
     const r = castable[0];
-    castLabel = `${r.type === 'RAILGUN' ? 'RAILGUN' : 'VOID'} (${r.cost}M)`;
+    castLabel = `${SPELL_SHORT_LABELS[r.type] || r.type} (${r.cost}M)`;
     castClass = 'pixel-btn ready-glow';
   } else if (castable.length > 1) {
-    castLabel = `CAST RITUAL (${castable.length})`;
+    castLabel = `PILIH SIHIR (${castable.length})`;
     castClass = 'pixel-btn ready-glow';
   } else if (chargingCount > 0) {
-    castLabel = `CHARGING (${chargingCount})`;
+    castLabel = `ISI DAYA (${chargingCount})`;
   }
 
   const row = document.createElement('div');
@@ -663,37 +686,277 @@ function renderArcaneDock(state, uiState) {
       castLabel,
       castClass,
       () => callbacks.onOpenRitualMode && callbacks.onOpenRitualMode(),
-      isOver || botBusy || castable.length === 0
+      !isOwnerActive || isOver || botBusy || castable.length === 0
     )
   );
   row.appendChild(
     makeBtn(
-      'SOUL BURN',
+      'BAKAR JIWA',
       'pixel-btn burn compact',
       () => callbacks.onOpenBurnMode && callbacks.onOpenBurnMode(),
       !canBurn
     )
   );
-  dock.appendChild(row);
+  return row;
+}
+
+function getPortraitVariant(color, matchConfig) {
+  if (color === 'w') return 'white';
+  if (matchConfig?.gameMode === 'ai') {
+    if (matchConfig.difficulty === 'archmage') return 'black_archmage';
+    if (matchConfig.difficulty === 'arcanist') return 'black_arcanist';
+    return 'black_novice';
+  }
+  return 'black_novice';
+}
+
+function getPortraitMood(state, color) {
+  if (!state) return 'idle';
+  if (state.status === 'CHECKMATE') {
+    return state.winner === color ? 'victory' : 'check';
+  }
+  if (state.status === 'CHECK' && state.turn === color) return 'check';
+  const armed = state.rituals?.armed || [];
+  for (let i = 0; i < armed.length; i++) {
+    if (armed[i].color === color && armed[i].ready && armed[i].hasValidTarget) return 'armed';
+  }
+  return state.turn === color ? 'active' : 'idle';
+}
+
+export function tickHudPortraits(state, elapsed, matchConfig, flipped) {
+  if (!dom || !state) return;
+  const tick = (elapsed * 7) | 0;
+  if (tick === lastPortraitTick) return;
+  lastPortraitTick = tick;
+
+  const is2p = matchConfig?.gameMode === '2p';
+  const isAi = matchConfig?.gameMode === 'ai';
+  const topColor = flipped ? 'w' : 'b';
+  const bottomColor = flipped ? 'b' : 'w';
+
+  // Bottom dock portrait (active player in 1P/Puzzle, or bottomColor in 2P)
+  const botPortraitColor = is2p ? bottomColor : (isAi ? (matchConfig.humanColor || 'w') : state.turn);
+  if (dom.portraitBottom && dom.portraitBottom.isConnected) {
+    dom.portraitBottom.className = `guardian-portrait portrait-dock portrait-${botPortraitColor}`;
+    renderGuardianPortrait(
+      dom.portraitBottom,
+      getPortraitVariant(botPortraitColor, matchConfig),
+      getPortraitMood(state, botPortraitColor),
+      tick
+    );
+  }
+
+  // Top dock portrait (2P mode)
+  if (is2p && dom.portraitTop && dom.portraitTop.isConnected) {
+    dom.portraitTop.className = `guardian-portrait portrait-dock portrait-${topColor}`;
+    renderGuardianPortrait(
+      dom.portraitTop,
+      getPortraitVariant(topColor, matchConfig),
+      getPortraitMood(state, topColor),
+      tick + 3
+    );
+  }
+
+  // Top bar AI Rival Portrait (VS AI mode!)
+  if (dom.rivalPortrait) {
+    if (isAi) {
+      const aiColor = matchConfig.humanColor === 'w' ? 'b' : 'w';
+      dom.rivalPortrait.style.display = 'block';
+      dom.rivalPortrait.className = `guardian-portrait portrait-sm portrait-${aiColor}`;
+      renderGuardianPortrait(
+        dom.rivalPortrait,
+        aiColor === 'b' ? getPortraitVariant('b', matchConfig) : 'white',
+        getPortraitMood(state, aiColor),
+        tick + 5
+      );
+    } else {
+      dom.rivalPortrait.style.display = 'none';
+    }
+  }
+}
+
+function wrapWithPortrait(dock, portraitCanvas, buildContentFn) {
+  const shell = document.createElement('div');
+  shell.className = 'dock-shell';
+  const main = document.createElement('div');
+  main.className = 'dock-main';
+  buildContentFn(main);
+  if (portraitCanvas) shell.appendChild(portraitCanvas);
+  shell.appendChild(main);
+  dock.appendChild(shell);
+}
+
+function renderDualPlayerTopDock(state, uiState, topColor, activeOwner, isOver) {
+  const dockP2 = dom.dockP2;
+  if (!dockP2) return;
+
+  dockP2.innerHTML = '';
+  dockP2.className = `owner-${topColor}`;
+  if (uiState.tabletop2p) {
+    dockP2.classList.add('is-rotated-180');
+  }
+
+  const isTopActive = !isOver && activeOwner === topColor;
+  dockP2.classList.add(isTopActive ? 'is-owner-turn' : 'is-waiting');
+
+  wrapWithPortrait(dockP2, dom.portraitTop, (main) => {
+    if (isTopActive && renderSpecialModeIntoDock(main, state, uiState, isOver)) {
+      if (main.classList.contains('mode-surge')) dockP2.classList.add('mode-surge');
+      if (main.classList.contains('mode-ritual')) dockP2.classList.add('mode-ritual');
+      if (main.classList.contains('mode-burn')) dockP2.classList.add('mode-burn');
+      return;
+    }
+
+    const sideName = topColor === 'w' ? 'P1 PUTIH' : 'P2 HITAM';
+    const manaVal = state.mana[topColor] | 0;
+    const metaRow = document.createElement('div');
+    metaRow.className = 'p2-meta-row';
+
+    const statusText = isOver
+      ? 'LAGA SELESAI'
+      : (isTopActive
+          ? (state.status === 'CHECK' ? '★ SKAK! GILIRANMU' : '★ GILIRANMU')
+          : 'MENUNGGU...');
+
+    metaRow.innerHTML =
+      `<span class="mana-chip chip-${topColor}">${sideName} ${manaVal}/${MAX_MANA}M</span>` +
+      `<span class="p2-status-tag ${isTopActive ? 'is-active' : ''}">${statusText}</span>`;
+
+    main.appendChild(metaRow);
+    main.appendChild(buildActionRow(state, uiState, topColor, isTopActive, isOver));
+  });
+}
+
+function renderArcaneDock(state, uiState) {
+  const dock = dom.dock;
+  if (!dock) return;
+
+  const is2pDual = uiState.matchConfig?.gameMode === '2p';
+  if (dom.app) {
+    dom.app.classList.toggle('is-2p-dual', is2pDual);
+  }
+
+  const isOver =
+    state.status === 'CHECKMATE' ||
+    state.status === 'STALEMATE' ||
+    state.status === 'DRAW';
+
+  const mode = uiState.mode || 'NORMAL';
+  const activeOwner = (mode === 'SURGE' && uiState.activeSurge)
+    ? uiState.activeSurge.color
+    : state.turn;
+  const topColor = uiState.flipped ? 'w' : 'b';
+  const bottomColor = uiState.flipped ? 'b' : 'w';
+
+  // Render Player 2 Top Dock whenever in 2P Pass & Play mode
+  if (is2pDual) {
+    renderDualPlayerTopDock(state, uiState, topColor, activeOwner, isOver);
+  } else if (dom.dockP2) {
+    dom.dockP2.innerHTML = '';
+    dom.dockP2.className = '';
+  }
+
+  dock.innerHTML = '';
+  dock.className = '';
+
+  const isBottomActive = !is2pDual || (!isOver && activeOwner === bottomColor);
+  if (is2pDual) {
+    dock.classList.add(`owner-${bottomColor}`, isBottomActive ? 'is-owner-turn' : 'is-waiting');
+  }
+
+  wrapWithPortrait(dock, dom.portraitBottom, (main) => {
+    // If this dock owns the active Special Mode (SURGE / RITUAL_TARGET / SOUL_BURN), render it here
+    if (isBottomActive && renderSpecialModeIntoDock(main, state, uiState, isOver)) {
+      if (main.classList.contains('mode-surge')) dock.classList.add('mode-surge');
+      if (main.classList.contains('mode-ritual')) dock.classList.add('mode-ritual');
+      if (main.classList.contains('mode-burn')) dock.classList.add('mode-burn');
+      return;
+    }
+
+    // MODE 0: DOCK NORMAL (Mana + QoL Batal/Balik/180°/Ulang/Menu + SIHIR + BAKAR JIWA)
+    const chips = document.createElement('div');
+    chips.className = 'mana-chips';
+    if (is2pDual) {
+      const bName = bottomColor === 'w' ? 'P1 PUTIH' : 'P2 HITAM';
+      chips.innerHTML = `<span class="mana-chip chip-${bottomColor}">${bName} ${state.mana[bottomColor]}/${MAX_MANA}M</span>`;
+    } else {
+      chips.innerHTML =
+        `<span class="mana-chip chip-w">P ${state.mana.w}/${MAX_MANA}M</span>` +
+        `<span class="mana-chip chip-b">H ${state.mana.b}/${MAX_MANA}M</span>`;
+    }
+
+    const qolRow = document.createElement('div');
+    qolRow.className = 'qol-row';
+    const botBusy = Boolean(uiState.botThinking);
+
+    qolRow.appendChild(
+      makeBtn(
+        'BATAL',
+        'pixel-btn secondary qol-btn',
+        () => callbacks.onUndo && callbacks.onUndo(),
+        botBusy || !uiState.canUndo
+      )
+    );
+    qolRow.appendChild(
+      makeBtn(
+        'BALIK',
+        `pixel-btn secondary qol-btn ${uiState.flipped ? 'is-active' : ''}`,
+        () => callbacks.onToggleFlip && callbacks.onToggleFlip()
+      )
+    );
+    if (is2pDual) {
+      qolRow.appendChild(
+        makeBtn(
+          uiState.tabletop2p ? '180°' : 'SEJAJAR',
+          `pixel-btn secondary qol-btn ${uiState.tabletop2p ? 'is-active' : ''}`,
+          () => callbacks.onToggleTabletop && callbacks.onToggleTabletop()
+        )
+      );
+    }
+    qolRow.appendChild(
+      makeBtn(
+        'ULANG',
+        'pixel-btn secondary qol-btn',
+        () => {
+          lastGameOverDismissed = false;
+          if (callbacks.onReset) callbacks.onReset();
+        }
+      )
+    );
+    qolRow.appendChild(
+      makeBtn(
+        'MENU',
+        'pixel-btn secondary qol-btn',
+        () => callbacks.onOpenMenu && callbacks.onOpenMenu()
+      )
+    );
+
+    chips.appendChild(qolRow);
+    main.appendChild(chips);
+    main.appendChild(buildActionRow(state, uiState, is2pDual ? bottomColor : state.turn, isBottomActive, isOver));
+  });
+
+  // Immediately repaint portraits after DOM update
+  lastPortraitTick = -1;
 }
 
 export function renderHud(state, uiState = {}) {
   if (!dom || !state) return;
 
   const isWhite = state.turn === 'w';
-  const sideLabel = isWhite ? 'WHITE' : 'BLACK';
+  const sideLabel = isWhite ? 'PUTIH' : 'HITAM';
 
   dom.turnPill.className = `turn-pill ${isWhite ? 'turn-w' : 'turn-b'}`;
-  dom.turnLabel.textContent = uiState.botThinking ? 'AI...' : sideLabel;
+  dom.turnLabel.textContent = uiState.botThinking ? 'BOT...' : sideLabel;
 
   if (dom.modeBtn && uiState.matchConfig) {
     const mc = uiState.matchConfig;
     if (mc.gameMode === 'puzzle') {
-      dom.modeBtn.textContent = 'PZL';
+      dom.modeBtn.textContent = 'TEKA';
       dom.modeBtn.classList.add('is-ai');
     } else if (mc.gameMode === 'ai') {
       const lv = AI_LEVEL_META.find((m) => m.id === mc.difficulty) || AI_LEVEL_META[1];
-      dom.modeBtn.textContent = `AI:${lv.short}`;
+      dom.modeBtn.textContent = `BOT:${lv.short}`;
       dom.modeBtn.classList.add('is-ai');
     } else {
       dom.modeBtn.textContent = '2P';
@@ -706,12 +969,12 @@ export function renderHud(state, uiState = {}) {
     dom.thinkPill.classList.toggle('visible', activeThink);
     if (activeThink && uiState.matchConfig) {
       const lv = AI_LEVEL_META.find((m) => m.id === uiState.matchConfig.difficulty) || AI_LEVEL_META[1];
-      dom.thinkLabel.textContent = `${lv.label} THINKING`;
+      dom.thinkLabel.textContent = `${lv.label} BERPIKIR`;
     }
   }
 
   if (dom.muteBtn && typeof uiState.muted === 'boolean') {
-    dom.muteBtn.textContent = uiState.muted ? 'MUTE' : 'SFX';
+    dom.muteBtn.textContent = uiState.muted ? 'BISU' : 'SUARA';
     dom.muteBtn.classList.toggle('is-muted', uiState.muted);
   }
 
@@ -724,35 +987,43 @@ export function renderHud(state, uiState = {}) {
 
   dom.statusText.classList.remove('is-check', 'is-gameover', 'is-inspect');
   if (state.status === 'CHECKMATE') {
-    const winnerLabel = state.winner === 'w' ? 'WHITE' : 'BLACK';
-    dom.statusText.textContent = `CHECKMATE • ${winnerLabel} WINS!`;
+    const winnerLabel = state.winner === 'w' ? 'PUTIH' : 'HITAM';
+    dom.statusText.textContent = `SKAKMAT • ${winnerLabel} MENANG!`;
     dom.statusText.classList.add('is-gameover');
   } else if (state.status === 'STALEMATE') {
-    dom.statusText.textContent = 'STALEMATE • DRAW';
+    dom.statusText.textContent = 'PAT (SERI) • TAK ADA LANGKAH';
     dom.statusText.classList.add('is-gameover');
   } else if (state.status === 'DRAW') {
-    dom.statusText.textContent = 'DRAW • INSUFFICIENT MATERIAL';
+    dom.statusText.textContent = 'SERI • BIDAK TIDAK CUKUP';
     dom.statusText.classList.add('is-gameover');
   } else if (uiState.inspectorText) {
     dom.statusText.textContent = uiState.inspectorText;
     dom.statusText.classList.add('is-inspect');
   } else if (state.status === 'CHECK') {
-    dom.statusText.textContent = `${lastNote}CHECK! ${sideLabel} KING IN DANGER`;
+    dom.statusText.textContent = `${lastNote}SKAK! RAJA ${sideLabel} TERANCAM`;
     dom.statusText.classList.add('is-check');
   } else {
-    dom.statusText.textContent = `T${state.turnNumber} • ${lastNote}${sideLabel} TO MOVE`;
+    dom.statusText.textContent = `G${state.turnNumber} • ${lastNote}GILIRAN ${sideLabel}`;
   }
 
-  // Promotion Modal visibility
+  // Promotion Modal visibility (rotates 180° for Player 2 when Tabletop Mode is active!)
   const pendingPromo = uiState.pendingPromotion || null;
   if (pendingPromo) {
     paintPromotionIcons(pendingPromo.color);
+    if (dom.promoBox) {
+      const topColor = uiState.flipped ? 'w' : 'b';
+      const rotatePromo =
+        uiState.matchConfig?.gameMode === '2p' &&
+        Boolean(uiState.tabletop2p) &&
+        pendingPromo.color === topColor;
+      dom.promoBox.classList.toggle('is-rotated-180', rotatePromo);
+    }
     dom.promoBackdrop.classList.add('open');
   } else {
     dom.promoBackdrop.classList.remove('open');
   }
 
-  // Game Over Modal visibility
+  // Game Over Modal visibility (deferred briefly during Checkmate 2-Bit Noir Kill-Cam!)
   const isOver =
     state.status === 'CHECKMATE' ||
     state.status === 'STALEMATE' ||
@@ -761,19 +1032,21 @@ export function renderHud(state, uiState = {}) {
   if (!isOver) {
     lastGameOverDismissed = false;
     dom.goBackdrop.classList.remove('open');
+  } else if (uiState.deferGameOverModal) {
+    dom.goBackdrop.classList.remove('open');
   } else if (!lastGameOverDismissed) {
     if (state.status === 'CHECKMATE') {
-      const winnerLabel = state.winner === 'w' ? 'WHITE' : 'BLACK';
-      dom.goTitle.textContent = 'CHECKMATE!';
-      dom.goSub.textContent = `${winnerLabel} CLAIMS THE THRONE`;
+      const winnerLabel = state.winner === 'w' ? 'PUTIH' : 'HITAM';
+      dom.goTitle.textContent = 'SKAKMAT!';
+      dom.goSub.textContent = `${winnerLabel} MERAIH TAKHTA!`;
     } else if (state.status === 'STALEMATE') {
-      dom.goTitle.textContent = 'STALEMATE';
-      dom.goSub.textContent = 'NO LEGAL MOVES • MATCH DRAW';
+      dom.goTitle.textContent = 'SERI (PAT)';
+      dom.goSub.textContent = 'TIDAK ADA LANGKAH SAH';
     } else {
-      dom.goTitle.textContent = 'DRAW';
-      dom.goSub.textContent = 'INSUFFICIENT MATERIAL';
+      dom.goTitle.textContent = 'SERI';
+      dom.goSub.textContent = 'BIDAK TIDAK CUKUP UNTUK SKAKMAT';
     }
-    dom.goMeta.textContent = `TURN ${state.turnNumber} • ${state.history.length} PLIES`;
+    dom.goMeta.textContent = `GILIRAN ${state.turnNumber} • ${state.history.length} LANGKAH`;
     dom.goBackdrop.classList.add('open');
   }
 }

@@ -41,7 +41,8 @@ export function createInitialState() {
     statuses: {
       frozen: {},
       phased: {},
-      blockedTiles: {}
+      blockedTiles: {},
+      prismMirrors: {}
     },
     rituals: {
       auras: [],
